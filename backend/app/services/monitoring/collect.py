@@ -257,6 +257,51 @@ async def _check_webshare_proxy() -> ComponentStatus:
     return ComponentStatus("webshare", "Проксі Webshare", HealthLevel.OK, detail)
 
 
+async def _check_telegram_bot_api() -> ComponentStatus:
+    """Високий err rate Bot API = отруєна черга моніторингу."""
+    from app.services.admin.api_usage import _day_key, _hour_key, _read_hash_totals
+    from app.services.monitoring.telegram_bot_alerts import (
+        _DAY_ERR_RATIO,
+        _DAY_MIN_TOTAL,
+        _HOUR_ERR_RATIO,
+        _HOUR_MIN_TOTAL,
+    )
+
+    now = now_kyiv()
+    hour = await _read_hash_totals(_hour_key("telegram_bot", now))
+    day = await _read_hash_totals(_day_key("telegram_bot", now))
+    hour_total = int(hour.get("total") or 0)
+    hour_err = int(hour.get("err") or 0)
+    day_total = int(day.get("total") or 0)
+    day_err = int(day.get("err") or 0)
+    hour_ratio = (hour_err / hour_total) if hour_total else 0.0
+    day_ratio = (day_err / day_total) if day_total else 0.0
+
+    if hour_total >= _HOUR_MIN_TOTAL and hour_ratio >= _HOUR_ERR_RATIO:
+        return ComponentStatus(
+            "telegram_bot_api",
+            "Telegram Bot API",
+            HealthLevel.DEGRADED,
+            f"err {hour_err}/{hour_total} за годину ({hour_ratio:.0%})",
+        )
+    if day_total >= _DAY_MIN_TOTAL and day_ratio >= _DAY_ERR_RATIO:
+        return ComponentStatus(
+            "telegram_bot_api",
+            "Telegram Bot API",
+            HealthLevel.DEGRADED,
+            f"err {day_err}/{day_total} за день ({day_ratio:.0%})",
+        )
+    if hour_total or day_total:
+        detail = f"год {hour_err}/{hour_total}, день {day_err}/{day_total}"
+        return ComponentStatus("telegram_bot_api", "Telegram Bot API", HealthLevel.OK, detail)
+    return ComponentStatus(
+        "telegram_bot_api",
+        "Telegram Bot API",
+        HealthLevel.UNKNOWN,
+        "немає даних за годину/день",
+    )
+
+
 async def collect_system_status(*, touch_backend_heartbeat: bool = False) -> SystemStatus:
     if touch_backend_heartbeat:
         try:
@@ -268,6 +313,7 @@ async def collect_system_status(*, touch_backend_heartbeat: bool = False) -> Sys
         await _check_backend(),
         await _check_frontend(),
         await _check_heartbeat_service("bot", "Telegram бот", max_age=180.0),
+        await _check_telegram_bot_api(),
         await _check_worker_fallback(),
         await _check_telegram_parser(),
         await _check_webshare_proxy(),

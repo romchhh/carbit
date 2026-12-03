@@ -526,6 +526,20 @@ async def run_parser_cycle(
                     log.append(f"  ✗ Група {group.key[:8]}…: {exc}")
 
         try:
+            from app.services.notifications.queue_hygiene import run_telegram_queue_hygiene
+
+            hygiene = await run_telegram_queue_hygiene(db)
+            if hygiene and (hygiene.get("abandoned") or hygiene.get("heavy_disconnected")):
+                log.append(
+                    "· Hygiene Telegram: "
+                    f"abandon={hygiene.get('abandoned', 0)}, "
+                    f"heavy_off={hygiene.get('heavy_disconnected', 0)}, "
+                    f"unsent≈{hygiene.get('deliverable_unsent', 0)}"
+                )
+        except Exception:
+            logger.exception("Telegram queue hygiene in parser cycle failed")
+
+        try:
             from app.services.notifications.service import deliver_pending_monitor_telegram
 
             for _ in range(4):

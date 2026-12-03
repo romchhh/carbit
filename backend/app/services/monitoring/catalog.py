@@ -46,6 +46,7 @@ INFRA_COMPONENTS: tuple[str, ...] = (
     "backend",
     "frontend",
     "bot",
+    "telegram_bot_api",
     "worker",
     "telegram_worker",
     "webshare",

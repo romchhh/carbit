@@ -619,6 +619,8 @@ async def deliver_pending_monitor_telegram(
         )
         .limit(1)
     )
+    # Abandoned/give-up не повинні знову потрапляти в fair-чергу.
+    abandoned_flag = Notification.payload["telegram_abandoned"].as_boolean()
     unsent_subq = (
         select(Notification.id)
         .where(
@@ -627,6 +629,7 @@ async def deliver_pending_monitor_telegram(
             Notification.listing_id == SearchListing.listing_id,
             Notification.type == NotificationType.listing_match,
             Notification.sent_telegram.is_(False),
+            abandoned_flag.isnot(True),
         )
         .limit(1)
     )

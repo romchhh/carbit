@@ -923,8 +923,8 @@ export default function AdminParsingPage() {
               <span className="text-muted">Макс. авто на групу фільтрів</span>
               <input
                 type="number"
-                min={5}
-                max={100}
+                min={50}
+                max={500}
                 value={settings.max_listings_per_group}
                 onChange={e => setSettings({ ...settings, max_listings_per_group: Number(e.target.value) })}
                 className="mt-1 w-full rounded-lg border border-border px-3 py-2"
@@ -963,7 +963,7 @@ export default function AdminParsingPage() {
               <span className="text-muted">Telegram: глибина історії (повідомлень/канал)</span>
               <input
                 type="number"
-                min={10}
+                min={100}
                 max={3000}
                 value={settings.telegram_history_limit ?? 500}
                 onChange={e => setSettings({ ...settings, telegram_history_limit: Number(e.target.value) })}
@@ -974,7 +974,7 @@ export default function AdminParsingPage() {
               <span className="text-muted">Telegram: лише авто не старіші (год)</span>
               <input
                 type="number"
-                min={1}
+                min={6}
                 max={24}
                 value={settings.notification_max_published_hours ?? 6}
                 onChange={e =>
@@ -986,7 +986,7 @@ export default function AdminParsingPage() {
                 className="mt-1 w-full rounded-lg border border-border px-3 py-2"
               />
               <span className="mt-1 block text-[11px] text-muted">
-                За замовчуванням 1 год. AUTO.RIA шукає з параметром top (за годину / 3 год).
+                Мін. 6 год (дефолт). Моніторинг у боті тримає вікно ≥24 год, щоб «День тому» не губилось.
               </span>
             </label>
             <label className="block text-[13px]">

@@ -43,14 +43,15 @@ class ParserSettingsOut(BaseModel):
 class ParserSettingsUpdate(BaseModel):
     enabled: bool | None = None
     interval_seconds: int | None = Field(default=None, ge=60, le=86400)
-    max_listings_per_group: int | None = Field(default=None, ge=5, le=100)
+    max_listings_per_group: int | None = Field(default=None, ge=50, le=500)
     cache_ttl_seconds: int | None = Field(default=None, ge=300, le=86400)
     notify_telegram: bool | None = None
     telegram_enabled: bool | None = None
-    telegram_history_limit: int | None = Field(default=None, ge=10, le=3000)
+    telegram_history_limit: int | None = Field(default=None, ge=100, le=3000)
     telegram_worker_poll_seconds: int | None = Field(default=None, ge=1, le=120)
     telegram_channel_sync_seconds: int | None = Field(default=None, ge=15, le=600)
-    notification_max_published_hours: int | None = Field(default=None, ge=1, le=24)
+    # Не вужче 6 год — інакше AUTO.RIA «День тому» / свіжі бампи не доходять у TG.
+    notification_max_published_hours: int | None = Field(default=None, ge=6, le=24)
 
 
 class ParseRunOut(BaseModel):
