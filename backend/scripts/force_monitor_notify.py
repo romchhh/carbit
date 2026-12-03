@@ -29,8 +29,13 @@ from app.services.parser.filter_groups import group_searches, listing_matches_se
 from app.services.parser.linking import link_listing_to_search
 from app.services.parser.runner import _process_group
 from app.services.parser.settings import get_parser_settings
-from app.services.search.multi_source import search_listings_outcome
 from app.schemas.schemas import SearchFilters
+from app.services.auto_ria.discover import discover_auto_ria
+from app.services.search.multi_source import (
+    _filter_listings_by_published_age,
+    search_listings_outcome,
+)
+from datetime import timedelta
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("force_monitor_notify")
@@ -52,20 +57,27 @@ async def _force_send_newest(
             "sources": sources or (raw.get("sources") if isinstance(raw.get("sources"), list) else None),
         }
     )
-    outcome = await search_listings_outcome(
-        filters,
-        page=1,
-        per_page=max(limit * 3, 20),
-        sort_by="published_desc",
-    )
-    items = list(outcome.result.items or [])
-    src_err = ", ".join(
-        f"{s.source}:{s.error}" for s in (outcome.sources or []) if s.error
-    )
-    print(
-        f"live items={len(items)} total={outcome.result.total} "
-        f"src_err={src_err!r} sources={filters.sources}"
-    )
+    use_sources = list(filters.sources or [])
+    if use_sources == ["auto_ria"] or set(use_sources) <= {"auto_ria"}:
+        disc = await discover_auto_ria(filters, html_pages=1, allow_api_fallback=False)
+        cards = list(disc.cards.values())
+        items = _filter_listings_by_published_age(cards, timedelta(hours=max(1, hours)))
+        print(f"discover cards={len(cards)} kept={len(items)} sources={use_sources}")
+    else:
+        outcome = await search_listings_outcome(
+            filters,
+            page=1,
+            per_page=max(limit * 3, 20),
+            sort_by="published_desc",
+        )
+        items = list(outcome.result.items or [])
+        src_err = ", ".join(
+            f"{s.source}:{s.error}" for s in (outcome.sources or []) if s.error
+        )
+        print(
+            f"live items={len(items)} total={outcome.result.total} "
+            f"src_err={src_err!r} sources={filters.sources}"
+        )
     sent = 0
     for item in items:
         if sent >= limit:
