@@ -118,6 +118,14 @@ def _extract_timestamp_from_raw(
     return walk(raw)
 
 
+def _relative_days_bucket(days: int) -> timedelta:
+    """Груба мітка «N днів тому» → середина доби (N*24 − 12 годин)."""
+    n = max(0, int(days))
+    if n <= 0:
+        return timedelta(0)
+    return timedelta(hours=n * 24 - 12)
+
+
 def parse_olx_published_text(text: str, *, now: datetime | None = None) -> datetime | None:
     """
     Парсить текст з OLX (картка/деталі): «5 хвилин тому», «сьогодні о 14:30», «3 липня» тощо.
@@ -140,9 +148,11 @@ def parse_olx_published_text(text: str, *, now: datetime | None = None) -> datet
     singular_relative = {
         "хвилину тому": timedelta(minutes=1),
         "годину тому": timedelta(hours=1),
-        "день тому": timedelta(days=1),
-        "один день тому": timedelta(days=1),
-        "1 день тому": timedelta(days=1),
+        # Day-bucket labels are coarse (AUTO.RIA/OLX). Midpoint keeps «День тому»
+        # inside a 24h monitor window instead of aging out at exactly 24.0h.
+        "день тому": _relative_days_bucket(1),
+        "один день тому": _relative_days_bucket(1),
+        "1 день тому": _relative_days_bucket(1),
         "тиждень тому": timedelta(weeks=1),
         "один тиждень тому": timedelta(weeks=1),
         "1 тиждень тому": timedelta(weeks=1),
@@ -175,7 +185,7 @@ def parse_olx_published_text(text: str, *, now: datetime | None = None) -> datet
         normalized,
     )
     if relative_days:
-        return current - timedelta(days=int(relative_days.group(1)))
+        return current - _relative_days_bucket(int(relative_days.group(1)))
 
     relative_weeks = re.match(
         r"^(\d+)\s*(тижнів|тижні|тиждень|тижн|тиж|week|weeks?)\s*тому$",

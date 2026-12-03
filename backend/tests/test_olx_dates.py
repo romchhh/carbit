@@ -31,6 +31,13 @@ class OlxPublishedDateTests(unittest.TestCase):
         dt = parse_olx_published_text("1 годину тому", now=self.now)
         self.assertEqual(dt, self.now - timedelta(hours=1))
 
+    def test_day_ago_uses_midpoint_bucket(self):
+        # Щоб «День тому» лишалось у 24h-вікні моніторингу.
+        dt = parse_olx_published_text("День тому", now=self.now)
+        self.assertEqual(dt, self.now - timedelta(hours=12))
+        dt2 = parse_olx_published_text("2 дні тому", now=self.now)
+        self.assertEqual(dt2, self.now - timedelta(hours=36))
+
     def test_today_with_time(self):
         dt = parse_olx_published_text("сьогодні о 14:30", now=self.now)
         self.assertEqual(dt, self.now.replace(hour=14, minute=30, second=0, microsecond=0))

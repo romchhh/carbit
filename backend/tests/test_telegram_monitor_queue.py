@@ -8,7 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.services.notifications.service import (
     TELEGRAM_GIVE_UP_ATTEMPTS,
+    abandon_telegram_delivery,
+    monitor_telegram_delivery_done,
     note_telegram_delivery_failure,
+    telegram_delivery_abandoned,
 )
 from app.services.telegram.client import (
     TelegramClient,
@@ -32,10 +35,20 @@ class TelegramButtonUrlTests(unittest.TestCase):
 
 class TelegramFailureBackoffTests(unittest.TestCase):
     def test_attempts_grow_until_give_up(self):
-        note = SimpleNamespace(payload={})
+        note = SimpleNamespace(payload={}, sent_telegram=False)
         for expected in range(1, TELEGRAM_GIVE_UP_ATTEMPTS + 1):
             self.assertEqual(note_telegram_delivery_failure(note), expected)
         self.assertEqual(note.payload["telegram_attempts"], TELEGRAM_GIVE_UP_ATTEMPTS)
+        self.assertTrue(note.payload.get("telegram_abandoned"))
+        self.assertTrue(telegram_delivery_abandoned(note))
+        self.assertTrue(monitor_telegram_delivery_done(note))
+
+    def test_abandon_marks_done_without_send(self):
+        note = SimpleNamespace(payload={}, sent_telegram=False)
+        abandon_telegram_delivery(note, reason="permanent:blocked")
+        self.assertTrue(telegram_delivery_abandoned(note))
+        self.assertTrue(monitor_telegram_delivery_done(note))
+        self.assertEqual(note.payload.get("telegram_abandon_reason"), "permanent:blocked")
 
 
 class TelegramFailureKindTests(unittest.TestCase):
@@ -138,6 +151,17 @@ class MonitorQueueIsolationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_blocked_user_does_not_block_someone_else(self):
         calls = {"users": []}
+        notes = {
+            "blocked": SimpleNamespace(sent_telegram=False, payload={}),
+            "ok": SimpleNamespace(sent_telegram=False, payload={}),
+        }
+        # scalar викликається до attempt; порядок = blocked(a), ok(c) — blocked(b) скіпнеться
+        pending_notes = [notes["blocked"], notes["ok"]]
+
+        async def scalar_for_row(*_args, **_kwargs):
+            return pending_notes.pop(0) if pending_notes else notes["ok"]
+
+        self.db.scalar = AsyncMock(side_effect=scalar_for_row)
 
         async def attempt(_db, user, *_args, **_kwargs):
             calls["users"].append(user.id)
@@ -145,16 +169,17 @@ class MonitorQueueIsolationTests(unittest.IsolatedAsyncioTestCase):
                 raise TelegramPermanentError("bot was blocked by the user")
             return True
 
-        delivered = await self._deliver(
-            [
-                _queue_row("blocked", "a"),
-                _queue_row("blocked", "b"),
-                _queue_row("ok", "c"),
-            ],
-            attempt,
-        )
+        blocked_a = _queue_row("blocked", "a")
+        blocked_b = _queue_row("blocked", "b")
+        ok_c = _queue_row("ok", "c")
+        delivered = await self._deliver([blocked_a, blocked_b, ok_c], attempt)
         self.assertEqual(delivered, 1)
         self.assertEqual(calls["users"], ["blocked", "ok"])
+        self.assertTrue(telegram_delivery_abandoned(notes["blocked"]))
+        self.assertFalse(telegram_delivery_abandoned(notes["ok"]))
+        self.assertFalse(blocked_a[2].telegram_connected)
+        self.assertFalse(blocked_a[0].is_new)
+        self.assertIsNotNone(blocked_a[0].notified_at)
 
     async def test_large_backlog_survives_one_bad_card_and_rate_limit(self):
         rows = [_queue_row("u", f"car-{index}") for index in range(40)]

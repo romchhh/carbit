@@ -42,12 +42,34 @@ from app.services.telegram_channels.mapper import fix_telegram_listing_url
 logger = logging.getLogger(__name__)
 
 
-def monitor_telegram_delivery_done(notification: Notification) -> bool:
-    """Telegram доставлено — повторна догонка не потрібна."""
-    return bool(notification.sent_telegram)
-
-
 TELEGRAM_GIVE_UP_ATTEMPTS = 4
+
+
+def telegram_delivery_attempts(notification: Notification) -> int:
+    payload = notification.payload or {}
+    try:
+        return int(payload.get("telegram_attempts") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def telegram_delivery_abandoned(notification: Notification) -> bool:
+    """Картку вже зняли з черги (ліміт спроб / permanent / ручний abandon)."""
+    payload = notification.payload or {}
+    if payload.get("telegram_abandoned"):
+        return True
+    return telegram_delivery_attempts(notification) >= TELEGRAM_GIVE_UP_ATTEMPTS
+
+
+def monitor_telegram_delivery_done(notification: Notification) -> bool:
+    """Telegram доставлено або знято з черги — повторна догонка не потрібна."""
+    return bool(notification.sent_telegram) or telegram_delivery_abandoned(notification)
+
+
+def _write_notification_payload(notification: Notification, payload: dict) -> None:
+    notification.payload = payload
+    if hasattr(notification, "_sa_instance_state"):
+        flag_modified(notification, "payload")
 
 
 def note_telegram_delivery_failure(notification: Notification) -> int:
@@ -55,10 +77,27 @@ def note_telegram_delivery_failure(notification: Notification) -> int:
     payload = dict(notification.payload or {})
     attempts = int(payload.get("telegram_attempts") or 0) + 1
     payload["telegram_attempts"] = attempts
-    notification.payload = payload
-    if hasattr(notification, "_sa_instance_state"):
-        flag_modified(notification, "payload")
+    if attempts >= TELEGRAM_GIVE_UP_ATTEMPTS:
+        payload["telegram_abandoned"] = True
+        payload.setdefault("telegram_abandon_reason", "max_attempts")
+    _write_notification_payload(notification, payload)
     return attempts
+
+
+def abandon_telegram_delivery(
+    notification: Notification,
+    *,
+    reason: str,
+) -> None:
+    """Знімає картку з TG-черги без відправки (permanent / stale backlog)."""
+    payload = dict(notification.payload or {})
+    payload["telegram_abandoned"] = True
+    payload["telegram_abandon_reason"] = (reason or "abandoned")[:200]
+    payload["telegram_attempts"] = max(
+        telegram_delivery_attempts(notification),
+        TELEGRAM_GIVE_UP_ATTEMPTS,
+    )
+    _write_notification_payload(notification, payload)
 
 
 def take_fair_monitor_rows(rows: list, *, limit: int, per_user: int = 25) -> list:
@@ -434,17 +473,29 @@ async def create_listing_notification(
         else:
             max_published_hours = coerce_notification_max_hours(max_published_hours)
 
-        await _attempt_listing_match_telegram(
-            db,
-            user,
-            listing,
-            search,
-            notification,
-            skip_freshness_check=skip_freshness_check,
-            max_published_hours=max_published_hours,
-            alert_line=cross_source_alert,
-            alert_emoji=cross_source_emoji,
-        )
+        try:
+            await _attempt_listing_match_telegram(
+                db,
+                user,
+                listing,
+                search,
+                notification,
+                skip_freshness_check=skip_freshness_check,
+                max_published_hours=max_published_hours,
+                alert_line=cross_source_alert,
+                alert_emoji=cross_source_emoji,
+            )
+        except TelegramPermanentError as exc:
+            abandon_telegram_delivery(notification, reason=f"permanent:{exc}")
+            if user.telegram_connected:
+                user.telegram_connected = False
+                logger.warning(
+                    "Disabled telegram_connected for user %s after permanent error: %s",
+                    user.id,
+                    exc,
+                )
+            await flush_session(db)
+            raise
 
     return notification
 
@@ -510,7 +561,23 @@ async def notify_monitor_listing_after_link(
                     alert_line=alert_line,
                     alert_emoji=alert_emoji,
                 )
-    except (TelegramRateLimit, TelegramPermanentError, TelegramTransientError) as exc:
+    except TelegramPermanentError as exc:
+        if notification:
+            abandon_telegram_delivery(notification, reason=f"permanent:{exc}")
+        if user.telegram_connected:
+            user.telegram_connected = False
+            logger.warning(
+                "Disabled telegram_connected for user %s after permanent error: %s",
+                user.id,
+                exc,
+            )
+        logger.warning(
+            "Immediate Telegram notify abandoned listing=%s search=%s: %s",
+            listing.id,
+            search.id,
+            exc,
+        )
+    except (TelegramRateLimit, TelegramTransientError) as exc:
         logger.warning(
             "Immediate Telegram notify deferred listing=%s search=%s: %s",
             listing.id,
@@ -520,6 +587,8 @@ async def notify_monitor_listing_after_link(
 
     if notification and monitor_telegram_delivery_done(notification):
         sl.notified_at = now_kyiv()
+        if telegram_delivery_abandoned(notification):
+            sl.is_new = False
     return bool(notification and notification.sent_telegram)
 
 
@@ -720,7 +789,9 @@ async def _deliver_one_monitor_row(
             await commit_session(db)
         return True
     if latest and monitor_telegram_delivery_done(latest):
+        # Вже abandoned / give-up — не б'ємо Telegram API знову.
         sl.notified_at = now_kyiv()
+        sl.is_new = False
         await flush_session(db)
         if persist_each:
             await commit_session(db)
@@ -733,17 +804,33 @@ async def _deliver_one_monitor_row(
             alert_line, alert_emoji = await build_cross_source_telegram_alert(
                 db, user.id, listing
             )
-        ok = await _attempt_listing_match_telegram(
-            db,
-            user,
-            listing,
-            search,
-            latest,
-            skip_freshness_check=True,
-            max_published_hours=max_hours,
-            alert_line=alert_line,
-            alert_emoji=alert_emoji,
-        )
+        try:
+            ok = await _attempt_listing_match_telegram(
+                db,
+                user,
+                listing,
+                search,
+                latest,
+                skip_freshness_check=True,
+                max_published_hours=max_hours,
+                alert_line=alert_line,
+                alert_emoji=alert_emoji,
+            )
+        except TelegramPermanentError as exc:
+            abandon_telegram_delivery(latest, reason=f"permanent:{exc}")
+            sl.is_new = False
+            sl.notified_at = now_kyiv()
+            if user.telegram_connected:
+                user.telegram_connected = False
+                logger.warning(
+                    "Disabled telegram_connected for user %s after permanent error: %s",
+                    user.id,
+                    exc,
+                )
+            await flush_session(db)
+            if persist_each:
+                await commit_session(db)
+            raise
         gave_up = False
         if not ok and note_telegram_delivery_failure(latest) >= TELEGRAM_GIVE_UP_ATTEMPTS:
             gave_up = True
@@ -761,14 +848,24 @@ async def _deliver_one_monitor_row(
             await commit_session(db)
         return ok
 
-    notification = await create_listing_notification(
-        db,
-        user,
-        listing,
-        search=search,
-        skip_freshness_check=True,
-        max_published_hours=max_hours,
-    )
+    try:
+        notification = await create_listing_notification(
+            db,
+            user,
+            listing,
+            search=search,
+            skip_freshness_check=True,
+            max_published_hours=max_hours,
+        )
+    except TelegramPermanentError:
+        # create_listing_notification уже abandon + telegram_connected=False.
+        sl.is_new = False
+        sl.notified_at = now_kyiv()
+        await flush_session(db)
+        if persist_each:
+            await commit_session(db)
+        raise
+
     if notification.sent_telegram:
         sl.notified_at = now_kyiv()
     elif note_telegram_delivery_failure(notification) >= TELEGRAM_GIVE_UP_ATTEMPTS:
