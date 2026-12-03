@@ -837,6 +837,7 @@ async def _fetch_source_pool(
     # AUTO.RIA для моніторингу і пошуку — HTML через проксі, без публічного ключа developers.ria.com.
     from app.services.auto_ria.discover import discover_auto_ria
     from app.services.auto_ria_beta.constants import PAGE_SIZE as HTML_PAGE_SIZE, POOL_MAX_ITEMS
+    from app.services.listings.sort_dates import usable_sort_datetime
     from app.services.search.pool_cache import hydrate_tagged_auto_ria_ids
 
     id_budget = min(need, _auto_ria_hydrate_cap(sort_by))
@@ -850,12 +851,26 @@ async def _fetch_source_pool(
         api_max_ids=min(need, AUTO_RIA_ID_COLLECT_CAP),
         api_timeout=AUTO_RIA_POOL_TIMEOUT_SECONDS,
     )
-    collected = await hydrate_tagged_auto_ria_ids(
-        discovered.ids,
-        limit=id_budget,
-        html_cards=discovered.cards,
+    # Картка видачі вже має «posted» (бамп). Detail-hydrate часто підміняє published_at
+    # на дату створення місяці тому → 24h-фільтр моніторингу ріже все в 0.
+    ready: list = []
+    need_hydrate: list[str] = []
+    for aid in discovered.ids[:id_budget]:
+        card = discovered.cards.get(aid)
+        if card is not None and usable_sort_datetime(card.published_at) is not None:
+            ready.append(card)
+        else:
+            need_hydrate.append(aid)
+    hydrated = (
+        await hydrate_tagged_auto_ria_ids(
+            need_hydrate,
+            limit=len(need_hydrate),
+            html_cards=discovered.cards,
+        )
+        if need_hydrate
+        else []
     )
-    collected = sort_listings(collected, sort_by)
+    collected = sort_listings([*ready, *hydrated], sort_by)
     total = discovered.market_total or len(collected)
     pages = (total + max(need, 1) - 1) // max(need, 1) if total else 0
     return PaginatedListings(

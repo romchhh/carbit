@@ -178,9 +178,20 @@ async def batch_enrich_auto_ria_html(
         return result
 
     async def fetch_one(aid: str, url: str, card: ListingOut | None) -> tuple[str, ListingOut | None]:
+        raw = str(aid).strip()
+        if raw.isdigit():
+            car_id = int(raw)
+        else:
+            parsed_id, _ = parse_auto_ria_listing_id(raw if raw.startswith("auto_ria") else f"auto_ria_{raw}")
+            if parsed_id is None and card is not None:
+                parsed_id, _ = parse_auto_ria_listing_id(card.id)
+            if parsed_id is None:
+                logger.warning("AUTO.RIA HTML enrich skip bad id=%s", aid)
+                return aid, card
+            car_id = parsed_id
         listing = await enrich_listing_from_html(
             url=url,
-            car_id=int(aid),
+            car_id=car_id,
             is_new=is_new,
             card=card,
         )
