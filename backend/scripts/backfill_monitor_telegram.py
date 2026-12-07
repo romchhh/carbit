@@ -76,8 +76,8 @@ async def _clear_abandoned(db, notification: Notification) -> None:
         await db.flush()
 
 
-async def _collect_candidates(db, *, since, user_ids, limit: int):
-    """Невідправлені + AUTO.RIA бампи без TG після дати бампу."""
+async def _collect_candidates(db, *, since, user_ids, limit: int, include_bumps: bool):
+    """Невідправлені; опційно — лише свіжі AUTO.RIA бампи без TG після бампу."""
     sent_exists = (
         select(Notification.id)
         .where(
@@ -112,9 +112,12 @@ async def _collect_candidates(db, *, since, user_ids, limit: int):
         never_sent = never_sent.where(User.id.in_(user_ids))
 
     rows = list((await db.execute(never_sent)).all())
+    if not include_bumps:
+        return rows
+
     seen = {(str(sl.search_id), str(sl.listing_id)) for sl, _, _, _ in rows}
 
-    # Бампи AUTO.RIA: published_at у вікні, а останній sent TG старіший за бамп.
+    # Лише first_seen у вікні + published_at після last TG (без масових фейкових бампів).
     bump_sql = text(
         """
         SELECT sl.search_id, sl.listing_id
@@ -126,6 +129,7 @@ async def _collect_candidates(db, *, since, user_ids, limit: int):
           AND u.telegram_connected = true
           AND u.telegram_id IS NOT NULL
           AND l.source = 'auto_ria'
+          AND sl.first_seen_at >= :since
           AND l.published_at >= :since
           AND EXISTS (
             SELECT 1 FROM notifications n
@@ -171,11 +175,25 @@ async def _collect_candidates(db, *, since, user_ids, limit: int):
     return rows
 
 
-async def run(*, days: int, apply: bool, user_query: str | None, limit: int, sleep_ms: int) -> None:
+async def run(
+    *,
+    days: int,
+    apply: bool,
+    user_query: str | None,
+    limit: int,
+    sleep_ms: int,
+    include_bumps: bool,
+) -> None:
     since = now_kyiv() - timedelta(days=max(1, days))
     async with AsyncSessionLocal() as db:
         user_ids = await _resolve_user_ids(db, user_query)
-        rows = await _collect_candidates(db, since=since, user_ids=user_ids, limit=limit)
+        rows = await _collect_candidates(
+            db,
+            since=since,
+            user_ids=user_ids,
+            limit=limit,
+            include_bumps=include_bumps,
+        )
         print(
             f"candidates={len(rows)} since={since.isoformat()} "
             f"apply={apply} user={user_query or 'ALL'}"
@@ -264,6 +282,11 @@ def main() -> int:
     p.add_argument("--user", default=None, help="telegram_username / email / id")
     p.add_argument("--limit", type=int, default=2000)
     p.add_argument("--sleep-ms", type=int, default=80, help="пауза між відправками")
+    p.add_argument(
+        "--include-bumps",
+        action="store_true",
+        help="також AUTO.RIA бампи (first_seen у вікні) без TG після published_at",
+    )
     args = p.parse_args()
     apply = bool(args.apply) and not args.dry_run
     asyncio.run(
@@ -273,6 +296,7 @@ def main() -> int:
             user_query=args.user,
             limit=args.limit,
             sleep_ms=args.sleep_ms,
+            include_bumps=bool(args.include_bumps),
         )
     )
     return 0
