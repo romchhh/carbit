@@ -636,6 +636,17 @@ async def deliver_pending_monitor_telegram(
         )
         .limit(1)
     )
+    abandoned_subq = (
+        select(Notification.id)
+        .where(
+            Notification.user_id == User.id,
+            Notification.search_id == SearchListing.search_id,
+            Notification.listing_id == SearchListing.listing_id,
+            Notification.type == NotificationType.listing_match,
+            abandoned_flag.is_(True),
+        )
+        .limit(1)
+    )
     # Також свіжі лінки без sent (is_new уже зняли, а Notification ще unsent/відсутній).
     window_hours = max_hours
     since = now_kyiv() - timedelta(hours=window_hours)
@@ -654,6 +665,7 @@ async def deliver_pending_monitor_telegram(
                 SearchListing.first_seen_at >= since,
             ),
             ~exists(sent_subq),
+            ~exists(abandoned_subq),
         )
         .order_by(desc(SearchListing.first_seen_at))
         .limit(max(limit * 4, limit))

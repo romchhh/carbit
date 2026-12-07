@@ -249,6 +249,18 @@ async def heal_monitor_telegram_gaps(
         )
         .limit(1)
     )
+    abandoned_flag = Notification.payload["telegram_abandoned"].as_boolean()
+    abandoned_exists = (
+        select(Notification.id)
+        .where(
+            Notification.user_id == User.id,
+            Notification.search_id == SearchListing.search_id,
+            Notification.listing_id == SearchListing.listing_id,
+            Notification.type == NotificationType.listing_match,
+            abandoned_flag.is_(True),
+        )
+        .limit(1)
+    )
     stmt = (
         select(SearchListing, SearchQuery, User, Listing)
         .join(SearchQuery, SearchQuery.id == SearchListing.search_id)
@@ -266,6 +278,7 @@ async def heal_monitor_telegram_gaps(
                 ),
             ),
             ~exists(sent_exists),
+            ~exists(abandoned_exists),
         )
         .order_by(SearchListing.first_seen_at.desc())
         .limit(max(1, limit))
@@ -338,6 +351,7 @@ async def heal_monitor_telegram_gaps(
             )
             skipped += 1
 
+    await db.flush()
     delivered = await deliver_pending_monitor_telegram(
         db, limit=max(limit, 40), persist_each=True
     )

@@ -83,5 +83,36 @@ class GapHealImportTests(unittest.TestCase):
         self.assertTrue(callable(heal_monitor_telegram_gaps))
 
 
+class MarkSeenInvariantTests(unittest.IsolatedAsyncioTestCase):
+    async def test_keeps_is_new_without_notified_at(self):
+        from app.services.parser.results import mark_search_listings_seen
+
+        search = MagicMock()
+        search.id = "s1"
+        search.user_id = "u1"
+        search.new_count = 1
+
+        row = MagicMock()
+        row.is_new = True
+        row.notified_at = None
+        row.listing_id = "l1"
+
+        owner = MagicMock()
+        owner.telegram_connected = True
+        owner.telegram_id = "1"
+
+        db = AsyncMock()
+        db.scalars = AsyncMock(
+            return_value=MagicMock(all=MagicMock(return_value=[row]))
+        )
+        db.get = AsyncMock(return_value=owner)
+        db.flush = AsyncMock()
+
+        cleared = await mark_search_listings_seen(db, search)
+        self.assertEqual(cleared, 0)
+        self.assertTrue(row.is_new)
+        self.assertEqual(search.new_count, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
