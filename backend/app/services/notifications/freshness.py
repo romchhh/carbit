@@ -66,27 +66,44 @@ def is_listing_fresh_for_notification(
 ) -> bool:
     """Чи достатньо свіже оголошення для Telegram-сповіщення.
 
-    allow_none=True: якщо published_at невідомий — вважаємо свіжим (щойно знайдено).
-    discovered_at: found_at у БД — якщо published_at відсутній, орієнтуємось на нього.
+    allow_none=True: якщо дата невідома — вважаємо свіжим (щойно знайдено).
+    discovered_at: found_at у БД / момент виявлення моніторингом.
+
+    Беремо НАЙСВІЖІШИЙ сигнал серед published_at і discovered_at: AUTO.RIA часто
+    лишає стару дату створення, а бамп/знаходження — свіжі. Інакше авто потрапляє
+    в кабінет моніторингу без Telegram.
     """
     if max_hours <= 0:
         return False
-    if published_at is None:
-        if discovered_at is not None:
-            return is_listing_fresh_for_notification(
-                discovered_at,
-                max_hours=max_hours,
-                now=now,
-                allow_none=False,
-            )
-        return allow_none
 
     current = now or now_kyiv()
-    published = as_kyiv(published_at)
-    age_seconds = (current - published).total_seconds()
+    candidates: list[datetime] = []
+    for value in (published_at, discovered_at):
+        if value is None:
+            continue
+        try:
+            candidates.append(as_kyiv(value))
+        except Exception:
+            continue
+
+    if not candidates:
+        return allow_none
+
+    # Найпізніша (найсвіжіша) мітка часу.
+    reference = max(candidates)
+    age_seconds = (current - reference).total_seconds()
 
     if age_seconds < -_MAX_FUTURE_SKEW_SECONDS:
-        return False
+        # Усі мітки далеко в майбутньому — підозріло.
+        if all((current - c).total_seconds() < -_MAX_FUTURE_SKEW_SECONDS for c in candidates):
+            return False
+        # Є хоч одна адекватна мітка — оберемо найсвіжішу серед «не з майбутнього».
+        sane = [c for c in candidates if (current - c).total_seconds() >= -_MAX_FUTURE_SKEW_SECONDS]
+        if not sane:
+            return False
+        reference = max(sane)
+        age_seconds = (current - reference).total_seconds()
+
     if age_seconds < 0:
         return True
 

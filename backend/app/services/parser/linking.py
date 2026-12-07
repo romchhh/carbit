@@ -19,25 +19,45 @@ async def link_listing_to_search(
     max_notification_hours: float | None = None,
     mark_as_new: bool = True,
     publish_immediately: bool = False,  # caller commits after the batch
+    live_published_at=None,
 ) -> tuple[bool, bool]:
     """Returns (linked_newly, notification_sent).
 
     linked_newly — перший раз прив’язали oголошення до пошуку.
-    «Нове» / Telegram — лише якщо mark_as_new і published_at у вікні max_notification_hours.
+    «Нове» / Telegram — лише якщо mark_as_new і дата у вікні max_notification_hours.
+
+    live_published_at: дата з поточного пошуку (бамп), якщо БД має старіший create-date.
+    Під час моніторингу (notify=True) не лінкуємо «тихі» старі авто в кабінет без Telegram.
     """
     del publish_immediately  # unused: caller commits
 
     listing = await db.get(Listing, listing_id)
 
+    # Бамп з live-картки важливіший за застарілий create-date після hydrate.
+    if listing and live_published_at is not None:
+        try:
+            from app.core.timezone import as_kyiv
+
+            live = as_kyiv(live_published_at)
+            current = as_kyiv(listing.published_at) if listing.published_at else None
+            if current is None or live > current:
+                listing.published_at = live
+        except Exception:
+            pass
+
     if mark_as_new and max_notification_hours is not None and listing:
-        if not is_listing_fresh_for_notification(
+        fresh = is_listing_fresh_for_notification(
             listing.published_at,
             max_hours=max_notification_hours,
             allow_none=False,
-            discovered_at=listing.found_at,
-        ):
+            # Під час моніторингу «щойно знайшли» = зараз, навіть якщо found_at старий.
+            discovered_at=now_kyiv() if notify else (listing.found_at or now_kyiv()),
+        )
+        if not fresh:
+            # Моніторинг уже відфільтрував видачу — не додаємо в кабінет без TG.
+            if notify:
+                return False, False
             mark_as_new = False
-            notify = False
 
     existing = await db.scalar(
         select(SearchListing).where(

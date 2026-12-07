@@ -109,7 +109,8 @@ class SeedBaselineTests(unittest.IsolatedAsyncioTestCase):
 
 
 class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
-    async def test_stale_listing_not_new_and_no_notify(self):
+    async def test_stale_monitor_listing_not_linked_without_telegram(self):
+        """Моніторинг (notify=True): старі авто не потрапляють у кабінет без TG."""
         from app.services.parser.linking import link_listing_to_search
 
         search = MagicMock()
@@ -121,6 +122,7 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
         listing = MagicMock()
         listing.id = "auto_ria_old"
         listing.published_at = now_kyiv() - timedelta(days=4)
+        listing.found_at = now_kyiv() - timedelta(days=4)
 
         db = AsyncMock()
         db.scalar = AsyncMock(return_value=None)
@@ -132,7 +134,7 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
             "app.services.parser.linking.notify_monitor_listing_after_link",
             AsyncMock(return_value=True),
         ) as notify:
-            is_new, sent = await link_listing_to_search(
+            linked, sent = await link_listing_to_search(
                 db,
                 search=search,
                 listing_id=listing.id,
@@ -141,12 +143,54 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
                 max_notification_hours=6,
             )
 
-        self.assertTrue(is_new)
+        self.assertFalse(linked)
         self.assertFalse(sent)
         notify.assert_not_awaited()
-        added = db.add.call_args[0][0]
-        self.assertFalse(added.is_new)
+        db.add.assert_not_called()
         self.assertEqual(search.new_count, 0)
+        self.assertEqual(search.total_count, 0)
+
+    async def test_live_bump_allows_monitor_notify(self):
+        from app.services.parser.linking import link_listing_to_search
+
+        search = MagicMock()
+        search.id = "search-1"
+        search.user_id = "user-1"
+        search.new_count = 0
+        search.total_count = 0
+
+        listing = MagicMock()
+        listing.id = "auto_ria_bumped"
+        listing.published_at = now_kyiv() - timedelta(days=10)
+        listing.found_at = now_kyiv() - timedelta(days=10)
+        live = now_kyiv() - timedelta(hours=1)
+
+        db = AsyncMock()
+        db.scalar = AsyncMock(return_value=None)
+        db.get = AsyncMock(return_value=listing)
+        db.add = MagicMock()
+        db.flush = AsyncMock()
+        user = MagicMock(id="user-1")
+
+        with patch(
+            "app.services.parser.linking.notify_monitor_listing_after_link",
+            AsyncMock(return_value=True),
+        ) as notify:
+            linked, sent = await link_listing_to_search(
+                db,
+                search=search,
+                listing_id=listing.id,
+                notify=True,
+                user=user,
+                max_notification_hours=24,
+                live_published_at=live,
+            )
+
+        self.assertTrue(linked)
+        self.assertTrue(sent)
+        self.assertEqual(listing.published_at, live)
+        notify.assert_awaited_once()
+        self.assertEqual(search.new_count, 1)
 
 
 if __name__ == "__main__":
