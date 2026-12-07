@@ -76,46 +76,106 @@ async def _clear_abandoned(db, notification: Notification) -> None:
         await db.flush()
 
 
-async def run(*, days: int, apply: bool, user_query: str | None, limit: int, sleep_ms: int) -> None:
-    since = now_kyiv() - timedelta(days=max(1, days))
-    async with AsyncSessionLocal() as db:
-        user_ids = await _resolve_user_ids(db, user_query)
-
-        sent_exists = (
-            select(Notification.id)
-            .where(
-                Notification.user_id == User.id,
-                Notification.search_id == SearchListing.search_id,
-                Notification.listing_id == SearchListing.listing_id,
-                Notification.type == NotificationType.listing_match,
-                Notification.sent_telegram.is_(True),
-            )
-            .limit(1)
+async def _collect_candidates(db, *, since, user_ids, limit: int):
+    """Невідправлені + AUTO.RIA бампи без TG після дати бампу."""
+    sent_exists = (
+        select(Notification.id)
+        .where(
+            Notification.user_id == User.id,
+            Notification.search_id == SearchListing.search_id,
+            Notification.listing_id == SearchListing.listing_id,
+            Notification.type == NotificationType.listing_match,
+            Notification.sent_telegram.is_(True),
         )
+        .limit(1)
+    )
+    never_sent = (
+        select(SearchListing, SearchQuery, User, Listing)
+        .join(SearchQuery, SearchQuery.id == SearchListing.search_id)
+        .join(User, User.id == SearchQuery.user_id)
+        .join(Listing, Listing.id == SearchListing.listing_id)
+        .where(
+            or_(
+                SearchListing.first_seen_at >= since,
+                Listing.published_at >= since,
+                Listing.found_at >= since,
+            ),
+            SearchQuery.is_active.is_(True),
+            User.telegram_connected.is_(True),
+            User.telegram_id.isnot(None),
+            ~exists(sent_exists),
+        )
+        .order_by(desc(Listing.published_at).nulls_last())
+        .limit(max(1, limit))
+    )
+    if user_ids:
+        never_sent = never_sent.where(User.id.in_(user_ids))
 
-        stmt = (
+    rows = list((await db.execute(never_sent)).all())
+    seen = {(str(sl.search_id), str(sl.listing_id)) for sl, _, _, _ in rows}
+
+    # Бампи AUTO.RIA: published_at у вікні, а останній sent TG старіший за бамп.
+    bump_sql = text(
+        """
+        SELECT sl.search_id, sl.listing_id
+        FROM search_listings sl
+        JOIN search_queries sq ON sq.id = sl.search_id
+        JOIN users u ON u.id = sq.user_id
+        JOIN listings l ON l.id = sl.listing_id
+        WHERE sq.is_active = true
+          AND u.telegram_connected = true
+          AND u.telegram_id IS NOT NULL
+          AND l.source = 'auto_ria'
+          AND l.published_at >= :since
+          AND EXISTS (
+            SELECT 1 FROM notifications n
+            WHERE n.user_id = u.id AND n.search_id = sq.id AND n.listing_id = l.id
+              AND n.type = 'listing_match' AND n.sent_telegram = true
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM notifications n
+            WHERE n.user_id = u.id AND n.search_id = sq.id AND n.listing_id = l.id
+              AND n.type = 'listing_match' AND n.sent_telegram = true
+              AND n.created_at >= l.published_at
+          )
+        ORDER BY l.published_at DESC
+        LIMIT :lim
+        """
+    )
+    params = {"since": since, "lim": max(1, limit)}
+    bump_ids = list((await db.execute(bump_sql, params)).all())
+    for search_id, listing_id in bump_ids:
+        key = (str(search_id), str(listing_id))
+        if key in seen:
+            continue
+        row = await db.execute(
             select(SearchListing, SearchQuery, User, Listing)
             .join(SearchQuery, SearchQuery.id == SearchListing.search_id)
             .join(User, User.id == SearchQuery.user_id)
             .join(Listing, Listing.id == SearchListing.listing_id)
             .where(
-                or_(
-                    SearchListing.first_seen_at >= since,
-                    Listing.published_at >= since,
-                    Listing.found_at >= since,
-                ),
-                SearchQuery.is_active.is_(True),
-                User.telegram_connected.is_(True),
-                User.telegram_id.isnot(None),
-                ~exists(sent_exists),
+                SearchListing.search_id == search_id,
+                SearchListing.listing_id == listing_id,
             )
-            .order_by(desc(SearchListing.first_seen_at))
-            .limit(max(1, limit))
+            .limit(1)
         )
-        if user_ids:
-            stmt = stmt.where(User.id.in_(user_ids))
+        item = row.first()
+        if not item:
+            continue
+        if user_ids and str(item[2].id) not in user_ids:
+            continue
+        rows.append(item)
+        seen.add(key)
+        if len(rows) >= limit:
+            break
+    return rows
 
-        rows = list((await db.execute(stmt)).all())
+
+async def run(*, days: int, apply: bool, user_query: str | None, limit: int, sleep_ms: int) -> None:
+    since = now_kyiv() - timedelta(days=max(1, days))
+    async with AsyncSessionLocal() as db:
+        user_ids = await _resolve_user_ids(db, user_query)
+        rows = await _collect_candidates(db, since=since, user_ids=user_ids, limit=limit)
         print(
             f"candidates={len(rows)} since={since.isoformat()} "
             f"apply={apply} user={user_query or 'ALL'}"
