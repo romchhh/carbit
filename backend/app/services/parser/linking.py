@@ -66,7 +66,59 @@ async def link_listing_to_search(
         )
     )
     if existing:
-        return False, False
+        # Уже в кабінеті: якщо live-бамп свіжий і TG ще не йшов після нього — доганяємо.
+        if not (notify and listing and mark_as_new and max_notification_hours is not None):
+            return False, False
+        bump_at = live_published_at or listing.published_at
+        if not is_listing_fresh_for_notification(
+            bump_at,
+            max_hours=max_notification_hours,
+            allow_none=False,
+            discovered_at=now_kyiv(),
+        ):
+            return False, False
+        from app.models.models import Notification, NotificationType
+        from sqlalchemy import desc
+
+        latest = await db.scalar(
+            select(Notification)
+            .where(
+                Notification.user_id == search.user_id,
+                Notification.search_id == search.id,
+                Notification.listing_id == listing_id,
+                Notification.type == NotificationType.listing_match,
+                Notification.sent_telegram.is_(True),
+            )
+            .order_by(desc(Notification.created_at))
+            .limit(1)
+        )
+        if latest and bump_at is not None:
+            try:
+                from app.core.timezone import as_kyiv
+
+                if as_kyiv(latest.created_at) >= as_kyiv(bump_at):
+                    return False, False
+            except Exception:
+                return False, False
+        elif latest:
+            return False, False
+
+        if not existing.is_new:
+            existing.is_new = True
+            search.new_count = (search.new_count or 0) + 1
+        search.last_checked_at = now_kyiv()
+        await db.flush()
+        owner = user if user and user.id == search.user_id else await db.get(User, search.user_id)
+        sent = False
+        if owner:
+            sent = await notify_monitor_listing_after_link(
+                db,
+                owner,
+                listing,
+                search,
+                sl=existing,
+            )
+        return False, sent
 
     sl = SearchListing(
         search_id=search.id,

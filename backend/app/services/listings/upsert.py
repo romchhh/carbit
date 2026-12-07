@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.core.timezone import now_kyiv
+from app.core.timezone import as_kyiv, now_kyiv
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,6 +8,18 @@ from app.models.models import Listing, Source
 from app.schemas.schemas import ListingOut
 from app.services.listings.duplicates import find_duplicate_of, listing_vin_for_dedup
 from app.services.vin import extract_vin, is_valid_vin
+
+
+def _merge_published_at(existing, incoming):
+    """Зберігаємо відому дату; бамп оновлює лише якщо incoming свіжіший."""
+    if incoming is None:
+        return existing
+    if existing is None:
+        return incoming
+    try:
+        return max(as_kyiv(existing), as_kyiv(incoming))
+    except Exception:
+        return incoming or existing
 
 
 def _parse_source(value: str) -> Source:
@@ -93,7 +105,10 @@ async def upsert_listing(db: AsyncSession, data: ListingOut) -> Listing:
         "vin": vin,
         "is_duplicate": is_duplicate,
         "duplicate_of": duplicate_of,
-        "published_at": data.published_at,
+        "published_at": _merge_published_at(
+            listing.published_at if listing else None,
+            data.published_at,
+        ),
         "refreshed_at": data.refreshed_at,
         "found_at": keep_found_at,
     }

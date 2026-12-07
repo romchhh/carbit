@@ -99,7 +99,11 @@ async def run(*, days: int, apply: bool, user_query: str | None, limit: int, sle
             .join(User, User.id == SearchQuery.user_id)
             .join(Listing, Listing.id == SearchListing.listing_id)
             .where(
-                SearchListing.first_seen_at >= since,
+                or_(
+                    SearchListing.first_seen_at >= since,
+                    Listing.published_at >= since,
+                    Listing.found_at >= since,
+                ),
                 SearchQuery.is_active.is_(True),
                 User.telegram_connected.is_(True),
                 User.telegram_id.isnot(None),

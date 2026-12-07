@@ -80,6 +80,8 @@ def car_to_listing(car: LubeAvtoCar, *, brand_hint: str | None = None) -> Listin
         },
         price_history=[],
         is_duplicate=False,
-        published_at=now_kyiv(),
+        # Немає реальної дати публікації — не підставляємо «зараз»,
+        # інакше upsert щоразу робить авто «свіжим» у кабінеті без Telegram.
+        published_at=None,
         found_at=now_kyiv(),
     )
