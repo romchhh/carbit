@@ -171,7 +171,7 @@ async def count_monitor_telegram_gaps(
     *,
     hours: int = GAP_HEAL_HOURS,
 ) -> int:
-    """Активні лінки у вікні без sent listing_match (connected users)."""
+    """Активні лінки у вікні без sent/abandoned listing_match (connected users)."""
     since = now_kyiv() - timedelta(hours=max(1, hours))
     sent_exists = (
         select(Notification.id)
@@ -181,6 +181,18 @@ async def count_monitor_telegram_gaps(
             Notification.listing_id == SearchListing.listing_id,
             Notification.type == NotificationType.listing_match,
             Notification.sent_telegram.is_(True),
+        )
+        .limit(1)
+    )
+    abandoned_flag = Notification.payload["telegram_abandoned"].as_boolean()
+    abandoned_exists = (
+        select(Notification.id)
+        .where(
+            Notification.user_id == User.id,
+            Notification.search_id == SearchListing.search_id,
+            Notification.listing_id == SearchListing.listing_id,
+            Notification.type == NotificationType.listing_match,
+            abandoned_flag.is_(True),
         )
         .limit(1)
     )
@@ -204,6 +216,7 @@ async def count_monitor_telegram_gaps(
                     ),
                 ),
                 ~exists(sent_exists),
+                ~exists(abandoned_exists),
             )
         )
         or 0
@@ -261,9 +274,6 @@ async def heal_monitor_telegram_gaps(
     created = 0
     skipped = 0
     for sl, search, user, listing in rows:
-        if not listing_matches_search_query(listing, search):
-            skipped += 1
-            continue
         latest = await db.scalar(
             select(Notification)
             .where(
@@ -275,6 +285,26 @@ async def heal_monitor_telegram_gaps(
             .order_by(Notification.created_at.desc())
             .limit(1)
         )
+        if not listing_matches_search_query(listing, search):
+            from app.services.notifications.service import (
+                abandon_telegram_delivery,
+                create_listing_notification as _create,
+            )
+
+            if latest is None:
+                latest = await _create(
+                    db,
+                    user,
+                    listing,
+                    search=search,
+                    send_telegram=False,
+                    skip_freshness_check=True,
+                )
+            abandon_telegram_delivery(latest, reason="filter_mismatch")
+            sl.is_new = False
+            sl.notified_at = now_kyiv()
+            skipped += 1
+            continue
         if latest and monitor_telegram_delivery_done(latest) and not latest.sent_telegram:
             # Abandoned — не реінжектимо.
             skipped += 1

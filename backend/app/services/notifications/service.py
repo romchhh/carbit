@@ -775,7 +775,30 @@ async def _deliver_one_monitor_row(
             search.id,
         )
         sl.is_new = False
+        sl.notified_at = now_kyiv()
         search.new_count = max(0, (search.new_count or 0) - 1)
+        # Terminal stub, щоб gap-healer не крутив mismatch вічно.
+        mismatch = await db.scalar(
+            select(Notification)
+            .where(
+                Notification.user_id == user.id,
+                Notification.search_id == search.id,
+                Notification.listing_id == listing.id,
+                Notification.type == NotificationType.listing_match,
+            )
+            .order_by(desc(Notification.created_at))
+            .limit(1)
+        )
+        if mismatch is None:
+            mismatch = await create_listing_notification(
+                db,
+                user,
+                listing,
+                search=search,
+                send_telegram=False,
+                skip_freshness_check=True,
+            )
+        abandon_telegram_delivery(mismatch, reason="filter_mismatch")
         await flush_session(db)
         if persist_each:
             await commit_session(db)
