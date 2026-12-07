@@ -108,17 +108,18 @@ def filters_to_search_params(filters: SearchFilters, *, page: int) -> dict[str, 
     return params
 
 
-def _parse_date_added(text: str | None) -> datetime:
+def _parse_date_added(text: str | None) -> datetime | None:
+    """Реальна дата з картки; None якщо невідома (не підставляємо «зараз»)."""
     if not text:
-        return now_kyiv()
+        return None
     m = re.search(r"(\d{1,2})\s+([а-яіїєґ]+)", text.strip().lower())
     if not m:
-        return now_kyiv()
+        return None
     day = int(m.group(1))
     month_key = m.group(2)[:4]
     month = _UA_MONTHS.get(month_key)
     if not month:
-        return now_kyiv()
+        return None
     now = now_kyiv()
     year = now.year
     if month > now.month + 1:
@@ -126,7 +127,7 @@ def _parse_date_added(text: str | None) -> datetime:
     try:
         return datetime(year, month, day, 12, 0, tzinfo=KYIV_TZ)
     except ValueError:
-        return now_kyiv()
+        return None
 
 
 def _split_brand_model(title: str, brand_hint: str | None = None) -> tuple[str, str]:

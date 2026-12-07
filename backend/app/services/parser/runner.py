@@ -528,7 +528,10 @@ async def run_parser_cycle(
                     log.append(f"  ✗ Група {group.key[:8]}…: {exc}")
 
         try:
-            from app.services.notifications.queue_hygiene import run_telegram_queue_hygiene
+            from app.services.notifications.queue_hygiene import (
+                heal_monitor_telegram_gaps,
+                run_telegram_queue_hygiene,
+            )
 
             hygiene = await run_telegram_queue_hygiene(db)
             if hygiene and (hygiene.get("abandoned") or hygiene.get("heavy_disconnected")):
@@ -538,6 +541,17 @@ async def run_parser_cycle(
                     f"heavy_off={hygiene.get('heavy_disconnected', 0)}, "
                     f"unsent≈{hygiene.get('deliverable_unsent', 0)}"
                 )
+            # Кожен цикл: gap без sent TG (не лише is_new), навіть якщо hygiene на cooldown.
+            if not hygiene:
+                gap = await heal_monitor_telegram_gaps(db, limit=40)
+                if gap.get("notifications_created") or gap.get("delivered"):
+                    log.append(
+                        "· Gap heal Telegram: "
+                        f"created={gap.get('notifications_created', 0)}, "
+                        f"delivered={gap.get('delivered', 0)}, "
+                        f"left={gap.get('remaining_gap', 0)}"
+                    )
+                    total_notifications += int(gap.get("delivered") or 0)
         except Exception:
             logger.exception("Telegram queue hygiene in parser cycle failed")
 

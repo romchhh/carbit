@@ -46,6 +46,14 @@ def test_car_to_listing_maps_listing_out():
     assert listing.images == ["https://car-market.net/uploads/cars/1/photo.webp"]
 
 
+def test_parse_date_added_unknown_is_none():
+    from app.services.car_market.mapper import _parse_date_added
+
+    assert _parse_date_added(None) is None
+    assert _parse_date_added("") is None
+    assert _parse_date_added("невідомо") is None
+
+
 def test_resolve_brand_id_and_filters():
     assert resolve_brand_id("Audi") == "6628"
     params = filters_to_search_params(

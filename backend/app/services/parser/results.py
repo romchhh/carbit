@@ -4,10 +4,10 @@ from datetime import datetime
 
 from app.core.timezone import as_kyiv, now_kyiv
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.models import Listing, SearchListing, SearchQuery, User
+from app.models.models import Listing, Notification, NotificationType, SearchListing, SearchQuery, User
 from app.schemas.schemas import ListingOut, PaginatedListings, SearchFilters, SearchQueryOut
 from app.services.listings.serialize import listing_to_out
 from app.services.parser.filter_groups import filters_group_key, parse_search_filters
@@ -323,7 +323,12 @@ async def get_cached_preview_results(
 
 
 async def mark_search_listings_seen(db: AsyncSession, search: SearchQuery) -> int:
-    """Знімає бейдж «нове». Не знімає авто, які ще не пішли в Telegram."""
+    """Знімає бейдж «нове». Не знімає авто, які ще мають піти / чекають у Telegram."""
+    from app.services.notifications.service import (
+        monitor_telegram_delivery_done,
+        telegram_delivery_abandoned,
+    )
+
     rows = await db.scalars(
         select(SearchListing).where(
             SearchListing.search_id == search.id,
@@ -335,9 +340,33 @@ async def mark_search_listings_seen(db: AsyncSession, search: SearchQuery) -> in
     cleared = 0
     pending = 0
     for row in rows.all():
-        if needs_telegram and row.notified_at is None:
-            pending += 1
-            continue
+        if needs_telegram:
+            # Не гасимо is_new, поки немає terminal TG (sent або abandoned).
+            if row.notified_at is None:
+                pending += 1
+                continue
+            latest = await db.scalar(
+                select(Notification)
+                .where(
+                    Notification.user_id == search.user_id,
+                    Notification.search_id == search.id,
+                    Notification.listing_id == row.listing_id,
+                    Notification.type == NotificationType.listing_match,
+                )
+                .order_by(desc(Notification.created_at))
+                .limit(1)
+            )
+            if latest and not monitor_telegram_delivery_done(latest):
+                pending += 1
+                continue
+            if latest and telegram_delivery_abandoned(latest):
+                row.is_new = False
+                cleared += 1
+                continue
+            if not latest:
+                # is_new без Notification — лишаємо для healer
+                pending += 1
+                continue
         row.is_new = False
         cleared += 1
     search.new_count = pending

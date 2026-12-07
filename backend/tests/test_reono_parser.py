@@ -178,12 +178,10 @@ def test_parse_reono_published_text():
     assert parsed == datetime(2025, 8, 23, 12, 0, tzinfo=KYIV_TZ)
 
 
-def test_car_to_listing_without_published_at_uses_placeholder():
-    from app.services.reono.dates import REONO_UNKNOWN_PUBLISHED_AT
-
+def test_car_to_listing_without_published_at_is_none():
     cars, _ = parse_catalog_page(SAMPLE_CARD)
     listing = car_to_listing(cars[0])
-    assert listing.published_at == REONO_UNKNOWN_PUBLISHED_AT
+    assert listing.published_at is None
     assert "published_at" not in (listing.source_data.get("reono") or {})
 
 

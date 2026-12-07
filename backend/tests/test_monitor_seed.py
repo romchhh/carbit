@@ -191,6 +191,49 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(listing.published_at, live)
         notify.assert_awaited_once()
         self.assertEqual(search.new_count, 1)
+        added = db.add.call_args[0][0]
+        self.assertTrue(added.is_new)
+
+    async def test_monitor_is_new_requires_notification(self):
+        """Інваріант: без Notification is_new лишається False."""
+        from app.services.parser.linking import link_listing_to_search
+
+        search = MagicMock()
+        search.id = "search-1"
+        search.user_id = "user-1"
+        search.new_count = 0
+        search.total_count = 0
+
+        listing = MagicMock()
+        listing.id = "auto_ria_fresh"
+        listing.published_at = now_kyiv() - timedelta(hours=1)
+        listing.found_at = now_kyiv() - timedelta(days=30)
+
+        db = AsyncMock()
+        db.scalar = AsyncMock(return_value=None)
+        db.get = AsyncMock(return_value=listing)
+        db.add = MagicMock()
+        db.flush = AsyncMock()
+
+        with patch(
+            "app.services.parser.linking.notify_monitor_listing_after_link",
+            AsyncMock(return_value=False),
+        ):
+            linked, ensured = await link_listing_to_search(
+                db,
+                search=search,
+                listing_id=listing.id,
+                notify=True,
+                user=MagicMock(id="user-1"),
+                max_notification_hours=24,
+            )
+
+        self.assertTrue(linked)
+        self.assertFalse(ensured)
+        added = db.add.call_args[0][0]
+        self.assertFalse(added.is_new)
+        self.assertEqual(search.new_count, 0)
+        self.assertEqual(search.total_count, 1)
 
 
 if __name__ == "__main__":

@@ -508,7 +508,11 @@ async def notify_monitor_listing_after_link(
     *,
     sl: SearchListing,
 ) -> bool:
-    """Telegram одразу після появи свіжого «нового» авто в моніторингу."""
+    """Гарантує listing_match Notification після нового лінку в моніторингу.
+
+    Discover уже відфільтрував вікно — без другого freshness-gate, який раніше
+    лишав is_new у кабінеті без рядка Notification. True = рядок існує (sent або в черзі).
+    """
     settings = await get_parser_settings()
     if not settings.get("notify_telegram", True):
         return False
@@ -521,46 +525,42 @@ async def notify_monitor_listing_after_link(
         )
         return False
 
+    if not (user.telegram_connected and user.telegram_id):
+        return False
+
     max_hours = monitor_telegram_window_hours(
         settings.get("notification_max_published_hours", 6)
     )
-    if not is_listing_fresh_for_notification(
-        listing.published_at,
-        max_hours=max_hours,
-        allow_none=False,
-        discovered_at=getattr(listing, "found_at", None),
-    ):
-        return False
 
     notification: Notification | None = None
     try:
+        # Monitor-path: завжди створюємо рядок, щоб healer/deliver_pending бачили авто.
         notification = await create_listing_notification(
             db,
             user,
             listing,
             search=search,
             max_published_hours=max_hours,
-            skip_freshness_check=False,
+            skip_freshness_check=True,
         )
         if not notification.sent_telegram and not monitor_telegram_delivery_done(notification):
-            if user.telegram_connected and user.telegram_id:
-                alert_line = (notification.payload or {}).get("cross_source_alert")
-                alert_emoji = "🔗" if alert_line else "🚗"
-                if alert_line is None:
-                    alert_line, alert_emoji = await build_cross_source_telegram_alert(
-                        db, user.id, listing
-                    )
-                await _attempt_listing_match_telegram(
-                    db,
-                    user,
-                    listing,
-                    search,
-                    notification,
-                    skip_freshness_check=False,
-                    max_published_hours=max_hours,
-                    alert_line=alert_line,
-                    alert_emoji=alert_emoji,
+            alert_line = (notification.payload or {}).get("cross_source_alert")
+            alert_emoji = "🔗" if alert_line else "🚗"
+            if alert_line is None:
+                alert_line, alert_emoji = await build_cross_source_telegram_alert(
+                    db, user.id, listing
                 )
+            await _attempt_listing_match_telegram(
+                db,
+                user,
+                listing,
+                search,
+                notification,
+                skip_freshness_check=True,
+                max_published_hours=max_hours,
+                alert_line=alert_line,
+                alert_emoji=alert_emoji,
+            )
     except TelegramPermanentError as exc:
         if notification:
             abandon_telegram_delivery(notification, reason=f"permanent:{exc}")
@@ -585,11 +585,14 @@ async def notify_monitor_listing_after_link(
             exc,
         )
 
-    if notification and monitor_telegram_delivery_done(notification):
+    if not notification:
+        return False
+
+    if monitor_telegram_delivery_done(notification):
         sl.notified_at = now_kyiv()
         if telegram_delivery_abandoned(notification):
             sl.is_new = False
-    return bool(notification and notification.sent_telegram)
+    return True
 
 
 async def deliver_pending_monitor_telegram(
@@ -633,6 +636,9 @@ async def deliver_pending_monitor_telegram(
         )
         .limit(1)
     )
+    # Також свіжі лінки без sent (is_new уже зняли, а Notification ще unsent/відсутній).
+    window_hours = max_hours
+    since = now_kyiv() - timedelta(hours=window_hours)
     stmt = (
         select(SearchListing, SearchQuery, User, Listing)
         .join(SearchQuery, SearchQuery.id == SearchListing.search_id)
@@ -645,6 +651,7 @@ async def deliver_pending_monitor_telegram(
             or_(
                 SearchListing.is_new.is_(True),
                 exists(unsent_subq),
+                SearchListing.first_seen_at >= since,
             ),
             ~exists(sent_subq),
         )

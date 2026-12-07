@@ -24,7 +24,10 @@ def car_to_listing(car: ReonoCar) -> ListingOut:
         images = [car.image_url]
     engine_volume_l = parse_engine_volume_from_text(car.engine or "")
 
-    published_at = car.published_at or REONO_UNKNOWN_PUBLISHED_AT
+    # Не підставляємо 1970/unknown як реальну дату — інакше freshness/кабінет брешуть.
+    published_at = car.published_at
+    if published_at is not None and published_at == REONO_UNKNOWN_PUBLISHED_AT:
+        published_at = None
     source_data = {
         "reono": {
             "car_id": car.car_id,
@@ -33,7 +36,7 @@ def car_to_listing(car: ReonoCar) -> ListingOut:
             "is_premium": car.is_premium,
         }
     }
-    if car.published_at is not None:
+    if car.published_at is not None and car.published_at != REONO_UNKNOWN_PUBLISHED_AT:
         source_data["reono"]["published_at"] = car.published_at.isoformat()
 
     return ListingOut(

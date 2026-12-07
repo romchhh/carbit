@@ -36,7 +36,7 @@ def _merge_flag_maps(api_map: Any, html_map: Any) -> dict[str, Any] | None:
 
 
 def _best_published_at(*values: Any) -> Any:
-    """Обираємо найранішу реальну дату публікації, не updatedDate/1970."""
+    """Обираємо найсвіжішу реальну дату (бамп), не найраніший create-date і не 1970."""
     from app.services.listings.sort_dates import usable_sort_datetime
 
     usable: list[Any] = []
@@ -45,7 +45,7 @@ def _best_published_at(*values: Any) -> Any:
         if parsed is not None:
             usable.append((parsed, value))
     if usable:
-        usable.sort(key=lambda row: row[0])
+        usable.sort(key=lambda row: row[0], reverse=True)
         return usable[0][1]
     return None
 
@@ -122,10 +122,14 @@ def merge_html_card_with_api(html: ListingOut, api: ListingOut) -> ListingOut:
         transmission=_first_text(api.transmission, html.transmission) or "",
         region=_first_text(api.region, html.region) or "",
         source_data=api_sd,
-        published_at=coalesce_listing_published_at(
-            _best_published_at(api.published_at, html.published_at),
-            refreshed_at=_first_text(api.refreshed_at, html.refreshed_at),
-            found_at=_first_text(api.found_at, html.found_at),
+        published_at=(
+            _best_published_at(api.published_at, html.published_at)
+            # Не підмішуємо found_at=now поверх реальної published_at з API/HTML.
+            or coalesce_listing_published_at(
+                None,
+                refreshed_at=_first_text(api.refreshed_at, html.refreshed_at),
+                found_at=_first_text(api.found_at, html.found_at),
+            )
         ),
         is_new=True if api.is_new or html.is_new else api.is_new,
     )

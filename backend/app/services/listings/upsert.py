@@ -105,9 +105,13 @@ async def upsert_listing(db: AsyncSession, data: ListingOut) -> Listing:
         "vin": vin,
         "is_duplicate": is_duplicate,
         "duplicate_of": duplicate_of,
-        "published_at": _merge_published_at(
-            listing.published_at if listing else None,
-            data.published_at,
+        "published_at": (
+            _merge_published_at(
+                listing.published_at if listing else None,
+                data.published_at,
+            )
+            # DB NOT NULL: без реальної дати тримаємо found_at (не scrape-now від mapper).
+            or keep_found_at
         ),
         "refreshed_at": data.refreshed_at,
         "found_at": keep_found_at,

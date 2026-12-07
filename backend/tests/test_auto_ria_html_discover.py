@@ -72,14 +72,26 @@ class AutoRiaHtmlMergeTests(unittest.TestCase):
         self.assertEqual(slot["d"]["source"], "auto_ria")
 
     def test_merge_keeps_api_vin_and_html_badges_and_photo(self):
-        merged = merge_html_card_with_api(_html_listing(), _api_listing())
+        html = _html_listing()
+        merged = merge_html_card_with_api(html, _api_listing())
         self.assertEqual(merged.vin, "LGXCE4CB3R0672315")
         self.assertEqual(merged.plate, "AB 7875 YA")
         self.assertEqual(merged.images, ["https://cdn.riastatic.com/card.jpg"])
         self.assertEqual(merged.source_data["html_search"]["parser"], "html")
         self.assertTrue(merged.had_accident)
         self.assertFalse(merged.usa_import)
-        self.assertEqual(merged.published_at, _api_listing().published_at)
+        # Найсвіжіша usable дата (бамп/картка), не найраніший create-date API.
+        self.assertEqual(merged.published_at, html.published_at)
+
+    def test_merge_prefers_freshest_published_at_bump(self):
+        html = _html_listing().model_copy(
+            update={"published_at": datetime(2026, 12, 6, 15, 0, tzinfo=timezone.utc)}
+        )
+        api = _api_listing().model_copy(
+            update={"published_at": datetime(2025, 1, 1, 12, 0, tzinfo=timezone.utc)}
+        )
+        merged = merge_html_card_with_api(html, api)
+        self.assertEqual(merged.published_at, html.published_at)
 
     def test_normalize_sources_aliases_test_beta_to_auto_ria(self):
         self.assertEqual(normalize_sources(["auto_ria_beta"]), ["auto_ria"])

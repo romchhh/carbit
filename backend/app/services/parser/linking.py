@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.timezone import now_kyiv
-from app.models.models import Listing, SearchListing, SearchQuery, User
+from app.core.timezone import as_kyiv, now_kyiv
+from app.models.models import Listing, Notification, NotificationType, SearchListing, SearchQuery, User
 from app.services.notifications.freshness import is_listing_fresh_for_notification
 from app.services.notifications.service import notify_monitor_listing_after_link
 
@@ -21,13 +21,9 @@ async def link_listing_to_search(
     publish_immediately: bool = False,  # caller commits after the batch
     live_published_at=None,
 ) -> tuple[bool, bool]:
-    """Returns (linked_newly, notification_sent).
+    """Returns (linked_newly, notification_ensured).
 
-    linked_newly — перший раз прив’язали oголошення до пошуку.
-    «Нове» / Telegram — лише якщо mark_as_new і дата у вікні max_notification_hours.
-
-    live_published_at: дата з поточного пошуку (бамп), якщо БД має старіший create-date.
-    Під час моніторингу (notify=True) не лінкуємо «тихі» старі авто в кабінет без Telegram.
+    Інваріант monitor (notify=True): is_new=True лише якщо є listing_match Notification.
     """
     del publish_immediately  # unused: caller commits
 
@@ -36,8 +32,6 @@ async def link_listing_to_search(
     # Бамп з live-картки важливіший за застарілий create-date після hydrate.
     if listing and live_published_at is not None:
         try:
-            from app.core.timezone import as_kyiv
-
             live = as_kyiv(live_published_at)
             current = as_kyiv(listing.published_at) if listing.published_at else None
             if current is None or live > current:
@@ -46,15 +40,22 @@ async def link_listing_to_search(
             pass
 
     if mark_as_new and max_notification_hours is not None and listing:
-        fresh = is_listing_fresh_for_notification(
-            listing.published_at,
-            max_hours=max_notification_hours,
-            allow_none=False,
-            # Під час моніторингу «щойно знайшли» = зараз, навіть якщо found_at старий.
-            discovered_at=now_kyiv() if notify else (listing.found_at or now_kyiv()),
-        )
+        # Якщо є published_at — саме вона (після live-бампу). found_at/now не
+        # «рятує» старий create-date; без дати на monitor — довіряємо discover.
+        if listing.published_at is not None:
+            fresh = is_listing_fresh_for_notification(
+                listing.published_at,
+                max_hours=max_notification_hours,
+                allow_none=False,
+            )
+        else:
+            fresh = is_listing_fresh_for_notification(
+                None,
+                max_hours=max_notification_hours,
+                allow_none=bool(notify),
+                discovered_at=now_kyiv() if notify else (listing.found_at or now_kyiv()),
+            )
         if not fresh:
-            # Моніторинг уже відфільтрував видачу — не додаємо в кабінет без TG.
             if notify:
                 return False, False
             mark_as_new = False
@@ -66,86 +67,123 @@ async def link_listing_to_search(
         )
     )
     if existing:
-        # Уже в кабінеті: якщо live-бамп свіжий і TG ще не йшов після нього — доганяємо.
-        if not (notify and listing and mark_as_new and max_notification_hours is not None):
-            return False, False
-        bump_at = live_published_at or listing.published_at
-        if not is_listing_fresh_for_notification(
-            bump_at,
-            max_hours=max_notification_hours,
-            allow_none=False,
-            discovered_at=now_kyiv(),
-        ):
-            return False, False
-        from app.models.models import Notification, NotificationType
-        from sqlalchemy import desc
-
-        latest = await db.scalar(
-            select(Notification)
-            .where(
-                Notification.user_id == search.user_id,
-                Notification.search_id == search.id,
-                Notification.listing_id == listing_id,
-                Notification.type == NotificationType.listing_match,
-                Notification.sent_telegram.is_(True),
-            )
-            .order_by(desc(Notification.created_at))
-            .limit(1)
+        return await _maybe_renotify_bump(
+            db,
+            search=search,
+            listing=listing,
+            listing_id=listing_id,
+            existing=existing,
+            notify=notify,
+            user=user,
+            max_notification_hours=max_notification_hours,
+            mark_as_new=mark_as_new,
+            live_published_at=live_published_at,
         )
-        if latest and bump_at is not None:
-            try:
-                from app.core.timezone import as_kyiv
 
-                if as_kyiv(latest.created_at) >= as_kyiv(bump_at):
-                    return False, False
-            except Exception:
-                return False, False
-        elif latest:
-            return False, False
-
-        if not existing.is_new:
-            existing.is_new = True
-            search.new_count = (search.new_count or 0) + 1
-        search.last_checked_at = now_kyiv()
-        await db.flush()
-        owner = user if user and user.id == search.user_id else await db.get(User, search.user_id)
-        sent = False
-        if owner:
-            sent = await notify_monitor_listing_after_link(
-                db,
-                owner,
-                listing,
-                search,
-                sl=existing,
-            )
-        return False, sent
-
+    # Спочатку лінкуємо без is_new; піднімаємо лише після Notification.
+    want_new = bool(mark_as_new)
     sl = SearchListing(
         search_id=search.id,
         listing_id=listing_id,
-        is_new=mark_as_new,
+        is_new=False,
         first_seen_at=now_kyiv(),
     )
     db.add(sl)
-    if mark_as_new:
-        search.new_count = (search.new_count or 0) + 1
     search.total_count = (search.total_count or 0) + 1
     search.last_checked_at = now_kyiv()
     await db.flush()
 
-    notification_sent = False
-    if mark_as_new and notify:
+    notification_ensured = False
+    if want_new and notify:
         owner = user if user and user.id == search.user_id else await db.get(User, search.user_id)
         if owner and listing:
-            notification_sent = await notify_monitor_listing_after_link(
+            notification_ensured = await notify_monitor_listing_after_link(
                 db,
                 owner,
                 listing,
                 search,
                 sl=sl,
             )
+        if notification_ensured:
+            sl.is_new = True
+            search.new_count = (search.new_count or 0) + 1
+        # Без Notification — лишаємо is_new=False (немає «тихого» кабінету).
+    elif want_new:
+        # Seed / без notify: можна is_new без TG лише коли notify=False.
+        sl.is_new = True
+        search.new_count = (search.new_count or 0) + 1
 
-    return True, notification_sent
+    await db.flush()
+    return True, notification_ensured
+
+
+async def _maybe_renotify_bump(
+    db: AsyncSession,
+    *,
+    search: SearchQuery,
+    listing: Listing | None,
+    listing_id: str,
+    existing: SearchListing,
+    notify: bool,
+    user: User | None,
+    max_notification_hours: float | None,
+    mark_as_new: bool,
+    live_published_at,
+) -> tuple[bool, bool]:
+    """Уже в кабінеті: свіжий бамп без TG після нього → Notification + is_new."""
+    if not (notify and listing and mark_as_new and max_notification_hours is not None):
+        return False, False
+
+    bump_at = live_published_at or listing.published_at
+    if not is_listing_fresh_for_notification(
+        bump_at,
+        max_hours=max_notification_hours,
+        allow_none=False,
+        discovered_at=now_kyiv(),
+    ):
+        return False, False
+
+    latest = await db.scalar(
+        select(Notification)
+        .where(
+            Notification.user_id == search.user_id,
+            Notification.search_id == search.id,
+            Notification.listing_id == listing_id,
+            Notification.type == NotificationType.listing_match,
+            Notification.sent_telegram.is_(True),
+        )
+        .order_by(desc(Notification.created_at))
+        .limit(1)
+    )
+    if latest and bump_at is not None:
+        try:
+            if as_kyiv(latest.created_at) >= as_kyiv(bump_at):
+                return False, False
+        except Exception:
+            return False, False
+    elif latest:
+        return False, False
+
+    owner = user if user and user.id == search.user_id else await db.get(User, search.user_id)
+    if not owner:
+        return False, False
+
+    ensured = await notify_monitor_listing_after_link(
+        db,
+        owner,
+        listing,
+        search,
+        sl=existing,
+    )
+    if not ensured:
+        return False, False
+
+    if not existing.is_new:
+        existing.is_new = True
+        search.new_count = (search.new_count or 0) + 1
+    search.last_checked_at = now_kyiv()
+    await db.flush()
+    return False, True
 
 
 async def seed_search_baseline(

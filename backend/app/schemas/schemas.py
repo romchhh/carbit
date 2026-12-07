@@ -366,7 +366,7 @@ class ListingOut(BaseModel):
     alternate_sources: list[ListingSourceLink] = Field(default_factory=list)
     # Для результатів моніторингу: чи авто ще не переглянуте як «нове».
     is_new: Optional[bool] = None
-    published_at: datetime
+    published_at: Optional[datetime] = None
     refreshed_at: Optional[datetime] = None
     found_at: datetime
     # ДТП / пригнано з США — з AUTO.RIA, OLX specs, Імперія API (див. listings/accident, usa_import).

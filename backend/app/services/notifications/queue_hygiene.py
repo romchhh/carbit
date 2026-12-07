@@ -1,17 +1,24 @@
-"""Авто-гігієна черги Telegram: stale unsent + «важкі» blocked backlog."""
+"""Авто-гігієна черги Telegram: stale unsent + «важкі» blocked backlog + gap heal."""
 
 from __future__ import annotations
 
 import logging
 from datetime import timedelta
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import and_, exists, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.redis import get_redis
 from app.core.timezone import now_kyiv
-from app.models.models import Notification, NotificationType, SearchListing, User
+from app.models.models import (
+    Listing,
+    Notification,
+    NotificationType,
+    SearchListing,
+    SearchQuery,
+    User,
+)
 from app.services.notifications.service import TELEGRAM_GIVE_UP_ATTEMPTS
 
 logger = logging.getLogger(__name__)
@@ -19,7 +26,11 @@ logger = logging.getLogger(__name__)
 STALE_UNSENT_HOURS = 12
 HEAVY_UNSENT_MIN = 500
 HYGIENE_COOLDOWN_SECONDS = 3600
+GAP_HEAL_HOURS = 24
+GAP_HEAL_LIMIT = 80
+GAP_ALERT_THRESHOLD = 25
 _HYGIENE_LOCK_KEY = "monitor:telegram_queue_hygiene"
+_GAP_ALERT_CD_KEY = "monitor:alert_cd:monitor_tg_gap"
 
 
 async def _claim_hygiene_slot(*, force: bool = False) -> bool:
@@ -155,6 +166,185 @@ async def count_deliverable_unsent(db: AsyncSession) -> int:
     )
 
 
+async def count_monitor_telegram_gaps(
+    db: AsyncSession,
+    *,
+    hours: int = GAP_HEAL_HOURS,
+) -> int:
+    """Активні лінки у вікні без sent listing_match (connected users)."""
+    since = now_kyiv() - timedelta(hours=max(1, hours))
+    sent_exists = (
+        select(Notification.id)
+        .where(
+            Notification.user_id == User.id,
+            Notification.search_id == SearchListing.search_id,
+            Notification.listing_id == SearchListing.listing_id,
+            Notification.type == NotificationType.listing_match,
+            Notification.sent_telegram.is_(True),
+        )
+        .limit(1)
+    )
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(SearchListing)
+            .join(SearchQuery, SearchQuery.id == SearchListing.search_id)
+            .join(User, User.id == SearchQuery.user_id)
+            .join(Listing, Listing.id == SearchListing.listing_id)
+            .where(
+                SearchQuery.is_active.is_(True),
+                User.telegram_connected.is_(True),
+                User.telegram_id.isnot(None),
+                or_(
+                    SearchListing.first_seen_at >= since,
+                    and_(
+                        Listing.published_at >= since,
+                        SearchListing.first_seen_at
+                        >= now_kyiv() - timedelta(days=14),
+                    ),
+                ),
+                ~exists(sent_exists),
+            )
+        )
+        or 0
+    )
+
+
+async def heal_monitor_telegram_gaps(
+    db: AsyncSession,
+    *,
+    hours: int = GAP_HEAL_HOURS,
+    limit: int = GAP_HEAL_LIMIT,
+) -> dict:
+    """Створює відсутні listing_match для gap (не лише is_new) і доганяє TG."""
+    from app.services.notifications.service import (
+        create_listing_notification,
+        deliver_pending_monitor_telegram,
+        monitor_telegram_delivery_done,
+    )
+    from app.services.parser.filter_groups import listing_matches_search_query
+
+    since = now_kyiv() - timedelta(hours=max(1, hours))
+    sent_exists = (
+        select(Notification.id)
+        .where(
+            Notification.user_id == User.id,
+            Notification.search_id == SearchListing.search_id,
+            Notification.listing_id == SearchListing.listing_id,
+            Notification.type == NotificationType.listing_match,
+            Notification.sent_telegram.is_(True),
+        )
+        .limit(1)
+    )
+    stmt = (
+        select(SearchListing, SearchQuery, User, Listing)
+        .join(SearchQuery, SearchQuery.id == SearchListing.search_id)
+        .join(User, User.id == SearchQuery.user_id)
+        .join(Listing, Listing.id == SearchListing.listing_id)
+        .where(
+            SearchQuery.is_active.is_(True),
+            User.telegram_connected.is_(True),
+            User.telegram_id.isnot(None),
+            or_(
+                SearchListing.first_seen_at >= since,
+                and_(
+                    Listing.published_at >= since,
+                    SearchListing.first_seen_at >= now_kyiv() - timedelta(days=14),
+                ),
+            ),
+            ~exists(sent_exists),
+        )
+        .order_by(SearchListing.first_seen_at.desc())
+        .limit(max(1, limit))
+    )
+    rows = list((await db.execute(stmt)).all())
+    created = 0
+    skipped = 0
+    for sl, search, user, listing in rows:
+        if not listing_matches_search_query(listing, search):
+            skipped += 1
+            continue
+        latest = await db.scalar(
+            select(Notification)
+            .where(
+                Notification.user_id == user.id,
+                Notification.search_id == search.id,
+                Notification.listing_id == listing.id,
+                Notification.type == NotificationType.listing_match,
+            )
+            .order_by(Notification.created_at.desc())
+            .limit(1)
+        )
+        if latest and monitor_telegram_delivery_done(latest) and not latest.sent_telegram:
+            # Abandoned — не реінжектимо.
+            skipped += 1
+            continue
+        if latest and not latest.sent_telegram:
+            if not sl.is_new:
+                sl.is_new = True
+            continue
+        if latest and latest.sent_telegram:
+            skipped += 1
+            continue
+        try:
+            await create_listing_notification(
+                db,
+                user,
+                listing,
+                search=search,
+                skip_freshness_check=True,
+                max_published_hours=float(hours),
+                send_telegram=False,
+            )
+            created += 1
+            if not sl.is_new:
+                sl.is_new = True
+                search.new_count = (search.new_count or 0) + 1
+        except Exception:
+            logger.exception(
+                "gap heal create failed listing=%s search=%s",
+                listing.id,
+                search.id,
+            )
+            skipped += 1
+
+    delivered = await deliver_pending_monitor_telegram(
+        db, limit=max(limit, 40), persist_each=True
+    )
+    remaining = await count_monitor_telegram_gaps(db, hours=hours)
+    stats = {
+        "scanned": len(rows),
+        "notifications_created": created,
+        "skipped": skipped,
+        "delivered": delivered,
+        "remaining_gap": remaining,
+    }
+    if created or delivered or remaining:
+        logger.info("Monitor Telegram gap heal: %s", stats)
+    if remaining >= GAP_ALERT_THRESHOLD:
+        await _alert_monitor_gap(remaining)
+    return stats
+
+
+async def _alert_monitor_gap(remaining: int) -> None:
+    try:
+        redis = await get_redis()
+        if not await redis.setnx_ex(_GAP_ALERT_CD_KEY, HYGIENE_COOLDOWN_SECONDS, "1"):
+            return
+    except Exception:
+        pass
+    try:
+        from app.services.monitoring.alerts import notify_monitor_admins
+
+        await notify_monitor_admins(
+            "🟡 <b>Monitor↔Telegram gap</b>\n"
+            f"Залишилось без sent TG у вікні ~{GAP_HEAL_HOURS}h: <b>{remaining}</b>.\n"
+            "Healer працює; перевір worker / Bot API."
+        )
+    except Exception:
+        logger.exception("monitor gap alert failed")
+
+
 async def run_telegram_queue_hygiene(
     db: AsyncSession,
     *,
@@ -172,17 +362,20 @@ async def run_telegram_queue_hygiene(
     )
     heavy = await disconnect_heavy_unsent_users(db, min_unsent=min_unsent)
     deliverable = await count_deliverable_unsent(db)
+    gap_heal = await heal_monitor_telegram_gaps(db)
     stats = {
         **abandon_stats,
         "heavy_disconnected": len(heavy),
         "heavy_users": heavy[:10],
         "deliverable_unsent": deliverable,
+        "gap_heal": gap_heal,
     }
-    if abandon_stats["abandoned"] or heavy:
+    if abandon_stats["abandoned"] or heavy or gap_heal.get("notifications_created"):
         logger.warning(
-            "Telegram queue hygiene: abandoned=%s heavy=%s deliverable_unsent=%s",
+            "Telegram queue hygiene: abandoned=%s heavy=%s deliverable_unsent=%s gap=%s",
             abandon_stats["abandoned"],
             len(heavy),
             deliverable,
+            gap_heal,
         )
     return stats
