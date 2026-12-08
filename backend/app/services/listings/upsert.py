@@ -22,6 +22,18 @@ def _merge_published_at(existing, incoming):
         return incoming or existing
 
 
+def _merge_refreshed_at(existing, incoming):
+    """Не затираємо refreshed_at порожнім HTML; лишаємо найсвіжіший сигнал бампу."""
+    if incoming is None:
+        return existing
+    if existing is None:
+        return incoming
+    try:
+        return max(as_kyiv(existing), as_kyiv(incoming))
+    except Exception:
+        return incoming or existing
+
+
 def _parse_source(value: str) -> Source:
     try:
         return Source(value)
@@ -113,7 +125,10 @@ async def upsert_listing(db: AsyncSession, data: ListingOut) -> Listing:
             # DB NOT NULL: без реальної дати тримаємо found_at (не scrape-now від mapper).
             or keep_found_at
         ),
-        "refreshed_at": data.refreshed_at,
+        "refreshed_at": _merge_refreshed_at(
+            listing.refreshed_at if listing else None,
+            data.refreshed_at,
+        ),
         "found_at": keep_found_at,
     }
 

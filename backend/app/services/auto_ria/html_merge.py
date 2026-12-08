@@ -131,6 +131,7 @@ def merge_html_card_with_api(html: ListingOut, api: ListingOut) -> ListingOut:
                 found_at=_first_text(api.found_at, html.found_at),
             )
         ),
+        refreshed_at=_best_published_at(api.refreshed_at, html.refreshed_at),
         is_new=True if api.is_new or html.is_new else api.is_new,
     )
     return ListingOut.model_validate(payload)

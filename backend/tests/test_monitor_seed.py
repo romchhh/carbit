@@ -235,6 +235,103 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(search.new_count, 0)
         self.assertEqual(search.total_count, 1)
 
+    async def test_existing_bump_renotifies_via_refreshed_at(self):
+        """Day-bucket published ≤ last TG, але refreshed новіший → повторний TG."""
+        from app.services.parser.linking import link_listing_to_search
+
+        search = MagicMock()
+        search.id = "search-1"
+        search.user_id = "user-1"
+        search.new_count = 0
+
+        day_bucket = now_kyiv().replace(hour=0, minute=0, second=0, microsecond=0)
+        listing = MagicMock()
+        listing.id = "auto_ria_q8"
+        listing.published_at = day_bucket
+        listing.refreshed_at = None
+        listing.found_at = now_kyiv() - timedelta(days=30)
+
+        existing = MagicMock()
+        existing.is_new = False
+
+        prior_tg = MagicMock()
+        prior_tg.created_at = day_bucket + timedelta(hours=2)
+        prior_tg.sent_telegram = True
+
+        live_refresh = now_kyiv() - timedelta(minutes=20)
+
+        db = AsyncMock()
+        db.scalar = AsyncMock(side_effect=[existing, prior_tg])
+        db.get = AsyncMock(return_value=listing)
+        db.flush = AsyncMock()
+        user = MagicMock(id="user-1")
+
+        with patch(
+            "app.services.parser.linking.notify_monitor_listing_after_link",
+            AsyncMock(return_value=True),
+        ) as notify:
+            linked, sent = await link_listing_to_search(
+                db,
+                search=search,
+                listing_id=listing.id,
+                notify=True,
+                user=user,
+                max_notification_hours=24,
+                live_published_at=day_bucket,
+                live_refreshed_at=live_refresh,
+            )
+
+        self.assertFalse(linked)
+        self.assertTrue(sent)
+        self.assertEqual(listing.refreshed_at, live_refresh)
+        self.assertTrue(existing.is_new)
+        notify.assert_awaited_once()
+
+    async def test_existing_bump_skips_when_tg_after_bump(self):
+        from app.services.parser.linking import link_listing_to_search
+
+        search = MagicMock()
+        search.id = "search-1"
+        search.user_id = "user-1"
+        search.new_count = 0
+
+        bump = now_kyiv() - timedelta(hours=2)
+        listing = MagicMock()
+        listing.id = "auto_ria_q8"
+        listing.published_at = bump
+        listing.refreshed_at = bump
+        listing.found_at = now_kyiv() - timedelta(days=10)
+
+        existing = MagicMock()
+        existing.is_new = False
+
+        prior_tg = MagicMock()
+        prior_tg.created_at = bump + timedelta(minutes=5)
+
+        db = AsyncMock()
+        db.scalar = AsyncMock(side_effect=[existing, prior_tg])
+        db.get = AsyncMock(return_value=listing)
+        db.flush = AsyncMock()
+
+        with patch(
+            "app.services.parser.linking.notify_monitor_listing_after_link",
+            AsyncMock(return_value=True),
+        ) as notify:
+            linked, sent = await link_listing_to_search(
+                db,
+                search=search,
+                listing_id=listing.id,
+                notify=True,
+                user=MagicMock(id="user-1"),
+                max_notification_hours=24,
+                live_published_at=bump,
+                live_refreshed_at=bump,
+            )
+
+        self.assertFalse(linked)
+        self.assertFalse(sent)
+        notify.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

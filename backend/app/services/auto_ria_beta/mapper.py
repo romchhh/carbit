@@ -181,11 +181,21 @@ def car_to_listing(
         }
     )
 
-    from app.services.listings.sort_dates import coalesce_listing_published_at
+    from app.services.listings.sort_dates import coalesce_listing_published_at, usable_sort_datetime
 
     seller_type = "dealer" if car.is_dealer else "private"
     listing_id = f"new_auto_ria_{car.car_id}" if car.is_new else f"auto_ria_{car.car_id}"
     found_at = now_kyiv()
+    raw_posted = _parse_posted(car.posted)
+    published_at = usable_sort_datetime(raw_posted)
+    if published_at is None and raw_posted is not None and raw_posted > AUTO_RIA_BETA_UNKNOWN_PUBLISHED_AT:
+        # «Сьогодні о 14:30» до настання часу — не підміняти scrape-now (spam бампів).
+        if raw_posted.date() == found_at.date():
+            published_at = found_at.replace(
+                hour=0, minute=0, second=0, microsecond=0
+            )
+    if published_at is None:
+        published_at = coalesce_listing_published_at(None, found_at=found_at)
     return ListingOut(
         id=listing_id,
         source="auto_ria",
@@ -213,10 +223,7 @@ def car_to_listing(
         price_history=[],
         is_duplicate=False,
         is_new=True if car.is_new else None,
-        published_at=coalesce_listing_published_at(
-            _parse_posted(car.posted),
-            found_at=found_at,
-        ),
+        published_at=published_at,
         found_at=found_at,
     )
 

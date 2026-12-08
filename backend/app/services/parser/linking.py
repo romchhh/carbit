@@ -20,6 +20,7 @@ async def link_listing_to_search(
     mark_as_new: bool = True,
     publish_immediately: bool = False,  # caller commits after the batch
     live_published_at=None,
+    live_refreshed_at=None,
 ) -> tuple[bool, bool]:
     """Returns (linked_newly, notification_ensured).
 
@@ -36,6 +37,14 @@ async def link_listing_to_search(
             current = as_kyiv(listing.published_at) if listing.published_at else None
             if current is None or live > current:
                 listing.published_at = live
+        except Exception:
+            pass
+    if listing and live_refreshed_at is not None:
+        try:
+            live_r = as_kyiv(live_refreshed_at)
+            current_r = as_kyiv(listing.refreshed_at) if listing.refreshed_at else None
+            if current_r is None or live_r > current_r:
+                listing.refreshed_at = live_r
         except Exception:
             pass
 
@@ -78,6 +87,7 @@ async def link_listing_to_search(
             max_notification_hours=max_notification_hours,
             mark_as_new=mark_as_new,
             live_published_at=live_published_at,
+            live_refreshed_at=live_refreshed_at,
         )
 
     # Спочатку лінкуємо без is_new; піднімаємо лише після Notification.
@@ -117,6 +127,23 @@ async def link_listing_to_search(
     return True, notification_ensured
 
 
+def _bump_signal_at(*values) -> object | None:
+    """Найсвіжіший сигнал бампу: published / refreshed (AUTO.RIA day-bucket + updatedDate)."""
+    best = None
+    best_dt = None
+    for value in values:
+        if value is None:
+            continue
+        try:
+            dt = as_kyiv(value)
+        except Exception:
+            continue
+        if best_dt is None or dt > best_dt:
+            best_dt = dt
+            best = value
+    return best
+
+
 async def _maybe_renotify_bump(
     db: AsyncSession,
     *,
@@ -129,14 +156,24 @@ async def _maybe_renotify_bump(
     max_notification_hours: float | None,
     mark_as_new: bool,
     live_published_at,
+    live_refreshed_at=None,
 ) -> tuple[bool, bool]:
-    """Уже в кабінеті: свіжий бамп без TG після нього → Notification + is_new."""
+    """Уже в кабінеті: свіжий бамп без TG після нього → Notification + is_new.
+
+    AUTO.RIA часто лишає published_at у day-bucket («сьогодні»), тож без refreshed_at
+    повторний бамп не проходить порівняння з уже відправленим TG.
+    """
     if not (notify and listing and mark_as_new and max_notification_hours is not None):
         return False, False
 
-    bump_at = live_published_at or listing.published_at
+    bump_at = _bump_signal_at(
+        live_refreshed_at,
+        live_published_at,
+        getattr(listing, "refreshed_at", None),
+        listing.published_at,
+    )
     if not is_listing_fresh_for_notification(
-        bump_at,
+        bump_at if bump_at is not None else listing.published_at,
         max_hours=max_notification_hours,
         allow_none=False,
         discovered_at=now_kyiv(),
@@ -155,14 +192,14 @@ async def _maybe_renotify_bump(
         .order_by(desc(Notification.created_at))
         .limit(1)
     )
-    if latest and bump_at is not None:
+    if latest:
         try:
+            if bump_at is None:
+                return False, False
             if as_kyiv(latest.created_at) >= as_kyiv(bump_at):
                 return False, False
         except Exception:
             return False, False
-    elif latest:
-        return False, False
 
     owner = user if user and user.id == search.user_id else await db.get(User, search.user_id)
     if not owner:

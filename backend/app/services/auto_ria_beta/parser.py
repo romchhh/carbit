@@ -257,8 +257,11 @@ def parse_total_count(html: str) -> int:
 
 def _card_publish_time(html: str, start: int) -> str | None:
     chunk = html[start : start + 15000]
+    best: str | None = None
     for pattern in (
         r'"publishTime"\s*:\s*"([^"]+)"',
+        r'"updateDate"\s*:\s*"([^"]+)"',
+        r'"updatedDate"\s*:\s*"([^"]+)"',
         r'"addDate"\s*:\s*"([^"]+)"',
     ):
         date_match = re.search(pattern, chunk)
@@ -266,14 +269,17 @@ def _card_publish_time(html: str, start: int) -> str | None:
             continue
         text = date_match.group(1).strip()
         if text:
-            return text
-    return None
+            best = _prefer_posted(best, text)
+    return best
 
 
 def _nearby_embedded_date(html: str, start: int) -> str | None:
     chunk = html[max(0, start - 500) : start + 15000]
+    best: str | None = None
     for pattern in (
         r'"publishTime"\s*:\s*"([^"]+)"',
+        r'"updateDate"\s*:\s*"([^"]+)"',
+        r'"updatedDate"\s*:\s*"([^"]+)"',
         r'"addDate"\s*:\s*"([^"]+)"',
         r'"datePublished"\s*:\s*"([^"]+)"',
         r'"createdAt"\s*:\s*"([^"]+)"',
@@ -282,8 +288,8 @@ def _nearby_embedded_date(html: str, start: int) -> str | None:
         if match:
             text = match.group(1).strip()
             if text:
-                return text
-    return None
+                best = _prefer_posted(best, text)
+    return best
 
 
 def _parse_search_embedded_dates(html: str) -> dict[int, str]:
@@ -291,7 +297,12 @@ def _parse_search_embedded_dates(html: str) -> dict[int, str]:
     out: dict[int, str] = {}
 
     def store(car_id: int, posted: str | None) -> None:
-        if not posted or car_id in out:
+        if not posted:
+            return
+        if car_id in out:
+            preferred = _prefer_posted(out[car_id], posted)
+            if preferred:
+                out[car_id] = preferred
             return
         out[car_id] = posted
 
@@ -337,11 +348,12 @@ def _extract_posted_from_embedded(html: str, car_id: int | None = None) -> str |
 
 
 def _apply_posted_date(html: str, car: ScrapedCar) -> None:
-    if car.posted and _posted_text_usable(car.posted):
-        return
     posted = _extract_posted_from_embedded(html, car.car_id)
-    if posted:
-        car.posted = posted
+    preferred = _prefer_posted(car.posted, posted)
+    if preferred:
+        car.posted = preferred
+    elif car.posted and not _posted_text_usable(car.posted):
+        car.posted = None
 
 
 def _posted_text_usable(text: str | None) -> bool:
@@ -351,12 +363,54 @@ def _posted_text_usable(text: str | None) -> bool:
     return usable_sort_datetime(_parse_posted(text)) is not None
 
 
+def _posted_precision(text: str | None) -> tuple[object | None, int]:
+    """(datetime, precision): 2=годинник/відносне, 1=day-bucket 00:00, 0=немає.
+
+    «Сьогодні о 14:30» вранці лишаємо (точніше за day-bucket); далеке майбутнє з UI — ні.
+    """
+    from datetime import timedelta
+
+    from app.core.timezone import now_kyiv
+    from app.services.auto_ria_beta.mapper import AUTO_RIA_BETA_UNKNOWN_PUBLISHED_AT, _parse_posted
+
+    if not text or not str(text).strip():
+        return None, 0
+    try:
+        dt = _parse_posted(text)
+    except Exception:
+        return None, 0
+    if dt is None or dt <= AUTO_RIA_BETA_UNKNOWN_PUBLISHED_AT:
+        return None, 0
+    now = now_kyiv()
+    if dt > now + timedelta(hours=2) and dt.date() != now.date():
+        return None, 0
+    if dt.hour == 0 and dt.minute == 0 and dt.second == 0 and dt.microsecond == 0:
+        return dt, 1
+    return dt, 2
+
+
+def _prefer_posted(current: str | None, candidate: str | None) -> str | None:
+    """Беремо точніший/свіжіший posted: «Сьогодні о 14:30» > «сьогодні»."""
+    cand_dt, cand_p = _posted_precision(candidate)
+    cur_dt, cur_p = _posted_precision(current)
+    if cand_p == 0:
+        return current if cur_p else current
+    if cur_p == 0:
+        return candidate
+    assert cand_dt is not None and cur_dt is not None
+    if cand_dt > cur_dt:
+        return candidate
+    if cand_dt.date() == cur_dt.date() and cand_p > cur_p:
+        return candidate
+    return current
+
+
 def _apply_search_posted_dates(cars: list[ScrapedCar], posted_by_id: dict[int, str]) -> None:
     for car in cars:
         embedded = posted_by_id.get(car.car_id)
-        if embedded and _posted_text_usable(embedded):
-            if not car.posted or not _posted_text_usable(car.posted):
-                car.posted = embedded
+        preferred = _prefer_posted(car.posted, embedded)
+        if preferred:
+            car.posted = preferred
         elif car.posted and not _posted_text_usable(car.posted):
             car.posted = None
 

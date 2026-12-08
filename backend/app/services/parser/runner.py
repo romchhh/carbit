@@ -125,6 +125,7 @@ async def _link_listings_to_searches(
                 max_notification_hours=max_hours,
                 # Дата з live-картки (бамп), не застарілий create-date після hydrate/БД.
                 live_published_at=getattr(item, "published_at", None),
+                live_refreshed_at=getattr(item, "refreshed_at", None),
             )
             if (search.new_count or 0) > before_new:
                 new_total += 1

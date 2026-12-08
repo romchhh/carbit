@@ -261,6 +261,19 @@ def test_search_card_prefers_embedded_date_over_future_card_text():
     assert car.posted == "18 годин тому"
 
 
+def test_search_card_prefers_clock_publish_time_over_day_bucket():
+    from app.services.auto_ria_beta.parser import ScrapedCar, _apply_search_posted_dates, _prefer_posted
+
+    assert _prefer_posted("сьогодні", "Сьогодні о 14:30") == "Сьогодні о 14:30"
+    car = ScrapedCar(
+        car_id=2,
+        url="https://auto.ria.com/uk/auto_test_2.html",
+        posted="сьогодні",
+    )
+    _apply_search_posted_dates([car], {2: "Сьогодні о 12:01"})
+    assert car.posted == "Сьогодні о 12:01"
+
+
 def test_listing_details_extracts_publish_time_from_embedded_json():
     html = (
         "<html><body>"

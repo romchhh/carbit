@@ -520,6 +520,13 @@ def info_to_listing(info: dict[str, Any], *, fotos: Any | None = None) -> Listin
         published_at=_parse_datetime(
             info.get("addDate") or info.get("firstTime") or info.get("updateDate")
         ),
+        refreshed_at=(
+            _parse_datetime(info.get("updateDate"))
+            if info.get("updateDate")
+            and info.get("updateDate")
+            != (info.get("addDate") or info.get("firstTime"))
+            else None
+        ),
         found_at=now_kyiv(),
         ),
         seller_contact_from_auto_ria(info),
