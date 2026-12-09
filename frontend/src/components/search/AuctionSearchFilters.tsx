@@ -22,10 +22,12 @@ import {
 } from "@/lib/search-data/brand-model-resolve";
 import {
   AUCTION_SOURCE_OPTIONS,
+  AUCTION_TIMING_OPTIONS,
   DEFAULT_AUCTION_SOURCES,
   formatPriceInput,
   normalizePriceRange,
   type AuctionSourceValue,
+  type AuctionTimingValue,
   type SearchFilterState,
 } from "@/lib/search-catalog";
 import { cn } from "@/lib/utils";
@@ -160,6 +162,16 @@ export function AuctionSearchFilters({ filters, onChange, compact, sidebar }: Pr
       clear: () => onChange({ auctionDamages: damages.filter(x => x !== code) }),
     });
   }
+  if (filters.auctionTiming) {
+    const timingLabel =
+      AUCTION_TIMING_OPTIONS.find(o => o.value === filters.auctionTiming)?.label ||
+      filters.auctionTiming;
+    activeChips.push({
+      key: "timing",
+      label: `Торги: ${timingLabel.toLowerCase()}`,
+      clear: () => onChange({ auctionTiming: "" }),
+    });
+  }
 
   const clearAuctionExtras = () =>
     onChange({
@@ -167,6 +179,7 @@ export function AuctionSearchFilters({ filters, onChange, compact, sidebar }: Pr
       priceTo: "",
       auctionBidFrom: "",
       auctionBidTo: "",
+      auctionTiming: "upcoming",
       maxOdometerMiles: "",
       auctionDamages: [],
       auctionExcludeDamages: [],
@@ -224,6 +237,53 @@ export function AuctionSearchFilters({ filters, onChange, compact, sidebar }: Pr
             </button>
           );
         })}
+      </div>
+
+      {/* Фаза торгів — одразу під джерелами */}
+      <div
+        className={cn(
+          "rounded-2xl border border-border/80 bg-white p-1.5",
+          compact && "p-1",
+        )}
+      >
+        <p
+          className={cn(
+            "px-1.5 pb-1 font-medium uppercase tracking-wide text-muted",
+            compact ? "text-[10px]" : "text-[11px]",
+          )}
+        >
+          Торги
+        </p>
+        <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
+          {AUCTION_TIMING_OPTIONS.map(({ value, label, hint }) => {
+            const active = (filters.auctionTiming || "") === value;
+            return (
+              <button
+                key={value || "all"}
+                type="button"
+                title={hint}
+                onClick={() =>
+                  onChange({
+                    auctionTiming: value as AuctionTimingValue | "",
+                  })
+                }
+                className={cn(
+                  "rounded-xl font-semibold transition-colors",
+                  compact ? "px-1.5 py-1.5 text-[11px]" : "px-2 py-2 text-[12px]",
+                  active
+                    ? value === "live"
+                      ? "bg-emerald text-white shadow-sm"
+                      : value === "ended"
+                        ? "bg-ink/80 text-white shadow-sm"
+                        : "bg-ink text-white shadow-sm"
+                    : "bg-transparent text-muted hover:bg-surface hover:text-ink",
+                )}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {activeChips.length > 0 ? (

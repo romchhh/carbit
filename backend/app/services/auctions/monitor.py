@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -24,6 +24,12 @@ from app.models.models import (
 from app.schemas.schemas import AuctionSearchFilters, ListingOut, SearchFilters
 from app.services.auctions.damage import lot_matches_damage
 from app.services.auctions.service import run_auction_search
+from app.services.auctions.timing import (
+    is_bidding_window,
+    listing_auction_datetime,
+    listing_matches_timing,
+    normalize_auction_timing,
+)
 from app.services.listings.upsert import upsert_listing
 from app.services.parser.filter_groups import parse_search_filters
 from app.services.parser.linking import link_listing_to_search
@@ -31,9 +37,6 @@ from app.services.parser.linking import link_listing_to_search
 logger = logging.getLogger(__name__)
 
 AUCTION_SOURCES = frozenset({"copart", "iaai"})
-# Вікно «торги зараз»: трохи до / після auction_datetime.
-BIDDING_WINDOW_BEFORE = timedelta(minutes=20)
-BIDDING_WINDOW_AFTER = timedelta(minutes=90)
 MONITOR_PER_PAGE = 40
 BIDDING_LINK_SCAN_LIMIT = 80
 
@@ -82,36 +85,8 @@ def search_filters_to_auction(filters: SearchFilters) -> AuctionSearchFilters:
         bid_from=filters.bid_from,
         bid_to=filters.bid_to,
         auctions=auctions or ["copart", "iaai"],
+        auction_timing=normalize_auction_timing(filters.auction_timing),
     )
-
-
-def _parse_auction_datetime(raw: Any) -> datetime | None:
-    text = str(raw or "").strip()
-    if not text:
-        return None
-    try:
-        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt
-
-
-def listing_auction_datetime(listing: Listing | ListingOut) -> datetime | None:
-    sd = getattr(listing, "source_data", None)
-    if not isinstance(sd, dict):
-        return None
-    return _parse_auction_datetime(sd.get("auction_datetime"))
-
-
-def is_bidding_window(dt: datetime | None, *, now: datetime | None = None) -> bool:
-    if dt is None:
-        return False
-    now_dt = now or datetime.now(timezone.utc)
-    if now_dt.tzinfo is None:
-        now_dt = now_dt.replace(tzinfo=timezone.utc)
-    return (dt - BIDDING_WINDOW_BEFORE) <= now_dt <= (dt + BIDDING_WINDOW_AFTER)
 
 
 def auction_monitor_sources(filters: SearchFilters) -> list[str]:
@@ -206,6 +181,9 @@ def listing_matches_auction_monitor(item: ListingOut, filters: SearchFilters) ->
         ).lower()
         if keyword not in blob:
             return False
+
+    if not listing_matches_timing(item, filters.auction_timing):
+        return False
 
     return True
 

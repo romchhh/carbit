@@ -466,6 +466,7 @@ export type AuctionSearchPayload = {
   bid_from?: number | null;
   bid_to?: number | null;
   auctions?: string[] | null;
+  auction_timing?: string | null;
 };
 
 /** Live US auctions (Copart / IAAI) — той самий short-TTL кеш, що й звичайний пошук. */

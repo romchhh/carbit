@@ -205,6 +205,8 @@ class AuctionSearchFilters(BaseModel):
     bid_to: Optional[int] = Field(default=None, ge=0, le=10_000_000)
     # copart | iaai
     auctions: Optional[list[str]] = None
+    # Фаза торгів: upcoming | live | ended (None = усі)
+    auction_timing: Optional[str] = None
 
 
 # Search filters
@@ -278,6 +280,8 @@ class SearchFilters(BaseModel):
     bid_to: Optional[int] = Field(default=None, ge=0, le=10_000_000)
     # copart | iaai
     auctions: Optional[list[str]] = None
+    # Фаза торгів: upcoming | live | ended (None = усі)
+    auction_timing: Optional[str] = None
     # Telegram: сповістити, коли почнуться торги по вже знайдених лотах
     notify_bidding_start: Optional[bool] = None
 

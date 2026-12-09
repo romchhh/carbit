@@ -8,6 +8,7 @@ import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useAuth } from "@/contexts/AuthProvider";
 import { CarbitLogo } from "@/components/brand/CarbitLogo";
 import { IconZap } from "@/components/icons";
+import { APP_AUCTIONS_HREF } from "@/lib/auction-entry";
 
 type Props = {
   className?: string;
@@ -182,6 +183,14 @@ export function AppShellHeader({ className }: Props) {
                   onClick={() => setMenuOpen(false)}
                 >
                   Пошук
+                </Link>
+                <Link
+                  href={APP_AUCTIONS_HREF}
+                  data-tour="nav-auctions"
+                  className="block px-3 py-2.5 text-[13px] text-ink transition-colors hover:bg-surface"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  Аукціони
                 </Link>
                 <button
                   type="button"

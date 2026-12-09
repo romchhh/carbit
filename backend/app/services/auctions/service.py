@@ -19,6 +19,7 @@ from app.schemas.schemas import (
 from app.services.auctions import copart as copart_mod
 from app.services.auctions import iaai as iaai_mod
 from app.services.auctions.mapper import copart_lot_to_listing, iaai_lot_to_listing
+from app.services.auctions.timing import listing_matches_timing, normalize_auction_timing
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +179,7 @@ def _cache_key(filters: AuctionSearchFilters, page: int, per_page: int) -> str:
         "bid_from": bid_from,
         "bid_to": bid_to,
         "auctions": _selected_auctions(filters),
+        "auction_timing": normalize_auction_timing(filters.auction_timing),
         "page": page,
         "per_page": per_page,
     }
@@ -256,8 +258,9 @@ async def _fetch_copart(
     page: int,
     per_page: int,
 ) -> tuple[list[ListingOut], int | None, str | None]:
-    # Ставка на Copart без Solr-facet — тягнемо більше й пост-фільтруємо.
-    need_post = bid_from is not None or bid_to is not None
+    # Ставка / фаза торгів без Solr-facet — тягнемо більше й пост-фільтруємо.
+    timing = normalize_auction_timing(filters.auction_timing)
+    need_post = bid_from is not None or bid_to is not None or timing is not None
     page_size = 100 if need_post else per_page
     lots, total, err = await copart_mod.search_lots(
         makes=makes or None,
@@ -292,6 +295,8 @@ async def _fetch_copart(
                 bid_to=bid_to,
             )
         ]
+    if timing is not None:
+        mapped = [x for x in mapped if listing_matches_timing(x, timing)]
     if need_post:
         mapped = mapped[:per_page]
         total = len(mapped) if total is None else max(len(mapped), total if not need_post else len(mapped))
@@ -319,7 +324,13 @@ async def _fetch_iaai(
     iaai_keyword = keyword
     if not iaai_keyword and include:
         iaai_keyword = _IAAI_DAMAGE_KEYWORDS.get(include[0], include[0])
-    need_post = bool(exclude and not include) or bid_from is not None or bid_to is not None
+    timing = normalize_auction_timing(filters.auction_timing)
+    need_post = (
+        bool(exclude and not include)
+        or bid_from is not None
+        or bid_to is not None
+        or timing is not None
+    )
     fetch_size = 100 if need_post else size
     lots, total, err = await iaai_mod.search_lots(
         makes=makes or None,
@@ -355,6 +366,8 @@ async def _fetch_iaai(
                 bid_to=bid_to,
             )
         ]
+    if timing is not None:
+        mapped = [x for x in mapped if listing_matches_timing(x, timing)]
     if include or exclude or need_post:
         mapped = mapped[:per_page]
         if total is not None:

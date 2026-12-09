@@ -2,7 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  usaAuctionSearchFilters,
+  wantsUsaAuctionsFromQuery,
+} from "@/lib/auction-entry";
 import { FavoriteListingsSection } from "@/components/listings/FavoriteListingsSection";
 import { FreshListingsCarousel } from "@/components/listings/FreshListingsCarousel";
 import { RecentListingsSection } from "@/components/listings/RecentListingsSection";
@@ -28,9 +32,11 @@ import type { SearchQuery } from "@/types/api";
 
 export default function SearchPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user, loading: authLoading, initialized } = useAuth();
   const [searches, setSearches] = useState<SearchQuery[]>([]);
   const [tgPromptOpen, setTgPromptOpen] = useState(false);
+  const usaEntryApplied = useRef(false);
   const { saveSearch, saving, saveSuccess, saveError, saveLimitReached, clearSaveMessages } =
     useSaveSearch(created => {
       setSearches(prev => [created, ...prev.filter(s => s.id !== created.id)]);
@@ -99,6 +105,28 @@ export default function SearchPage() {
     trackSearchStart(draft.filters, draft.freshness);
     void runSearch(draft.filters, draft.freshness);
   }, [initialized, authLoading, user, runSearch, changeFreshness, trackSearchStart]);
+
+  const usaQuery = searchParams.get("category");
+  useEffect(() => {
+    if (!initialized || authLoading || !user) return;
+    if (!wantsUsaAuctionsFromQuery(usaQuery)) {
+      usaEntryApplied.current = false;
+      return;
+    }
+    if (usaEntryApplied.current) return;
+    usaEntryApplied.current = true;
+    clearSaveMessages();
+    clearError();
+    setFilters(prev => usaAuctionSearchFilters(prev));
+  }, [
+    initialized,
+    authLoading,
+    user,
+    usaQuery,
+    setFilters,
+    clearSaveMessages,
+    clearError,
+  ]);
 
   const handleSearch = (
     overrideFilters?: typeof filters,

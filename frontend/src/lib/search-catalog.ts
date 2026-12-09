@@ -17,6 +17,7 @@ export type SearchResult = ExportListing & {
 
 export type VehicleCategory = "all" | "used" | "new" | "import" | "usa";
 export type AuctionSourceValue = "copart" | "iaai";
+export type AuctionTimingValue = "upcoming" | "live" | "ended";
 
 export type TriFilterValue = "" | "show" | "hide";
 export type SellerFilterValue = "" | "private" | "dealer";
@@ -95,6 +96,11 @@ export type SearchFilterState = {
   /** Поточна ставка на аукціоні ($). ACV — через priceFrom/priceTo. */
   auctionBidFrom: string;
   auctionBidTo: string;
+  /**
+   * Фаза торгів: "" = усі, upcoming | live | ended.
+   * Фільтрує за auction_datetime лота.
+   */
+  auctionTiming: AuctionTimingValue | "";
   /** Моніторинг: сповістити в Telegram, коли почнуться торги по лоту. */
   notifyBiddingStart: boolean;
 };
@@ -272,6 +278,17 @@ export const AUCTION_SOURCE_OPTIONS: { value: AuctionSourceValue; label: string 
 
 export const DEFAULT_AUCTION_SOURCES: AuctionSourceValue[] = ["copart", "iaai"];
 
+export const AUCTION_TIMING_OPTIONS: {
+  value: AuctionTimingValue | "";
+  label: string;
+  hint: string;
+}[] = [
+  { value: "", label: "Усі", hint: "Будь-який статус торгів" },
+  { value: "upcoming", label: "Ще будуть", hint: "Дата торгів у майбутньому" },
+  { value: "live", label: "Зараз", hint: "Торги в активному вікні" },
+  { value: "ended", label: "Вже були", hint: "Торги вже відбулись" },
+];
+
 export function isUsaAuctionCategory(category: VehicleCategory | string | null | undefined): boolean {
   return category === "usa";
 }
@@ -366,6 +383,7 @@ export const DEFAULT_FILTERS: SearchFilterState = {
   auctionExcludeDamages: [],
   auctionBidFrom: "",
   auctionBidTo: "",
+  auctionTiming: "upcoming",
   notifyBiddingStart: true,
 };
 

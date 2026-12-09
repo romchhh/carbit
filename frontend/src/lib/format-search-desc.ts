@@ -19,6 +19,10 @@ export function formatSearchDesc(filters: Record<string, unknown>): string {
     if (filters.max_odometer_miles) {
       parts.push(`≤ ${Number(filters.max_odometer_miles).toLocaleString("uk-UA")} mi`);
     }
+    const timing = String(filters.auction_timing || "").toLowerCase();
+    if (timing === "upcoming") parts.push("ще будуть");
+    else if (timing === "live") parts.push("торги зараз");
+    else if (timing === "ended") parts.push("вже були");
     if (
       filters.notify_bidding_start !== false &&
       filters.notify_bidding_start !== "false"

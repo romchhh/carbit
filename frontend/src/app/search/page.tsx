@@ -2,7 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  usaAuctionSearchFilters,
+  wantsUsaAuctionsFromQuery,
+} from "@/lib/auction-entry";
 import { AuthGateModal } from "@/components/auth/AuthGateModal";
 import { Footer } from "@/components/layout/Footer";
 import { Header } from "@/components/layout/Header";
@@ -47,6 +51,7 @@ const PUBLIC_SEARCH_DEFAULTS: SearchFilterState = {
 
 export default function PublicSearchPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user, loading } = useAuth();
   const isGuest = !user;
   const [authOpen, setAuthOpen] = useState(false);
@@ -56,6 +61,7 @@ export default function PublicSearchPage() {
   const [searches, setSearches] = useState<SearchQuery[]>([]);
   const [tgPromptOpen, setTgPromptOpen] = useState(false);
   const autoRan = useRef(false);
+  const usaEntryApplied = useRef(false);
   const filtersPanelRef = useRef<HTMLDivElement>(null);
 
   const { saveSearch, saving, saveSuccess, saveError, saveLimitReached, clearSaveMessages } =
@@ -144,6 +150,22 @@ export default function PublicSearchPage() {
       changeFreshness(draft.freshness);
     }
   }, [changeFreshness, setFilters]);
+
+  const usaQuery = searchParams.get("category");
+  useEffect(() => {
+    if (!wantsUsaAuctionsFromQuery(usaQuery)) {
+      usaEntryApplied.current = false;
+      return;
+    }
+    if (usaEntryApplied.current) return;
+    usaEntryApplied.current = true;
+    // Аукціони США — лише для авторизованих; гостю покажемо фільтри + промпт при пошуку.
+    setFilters(prev => usaAuctionSearchFilters(prev));
+    if (isGuest) {
+      setAuthReason("manual");
+      setAuthOpen(true);
+    }
+  }, [usaQuery, setFilters, isGuest]);
 
   useEffect(() => {
     if (loading || !guestReady || autoRan.current) return;

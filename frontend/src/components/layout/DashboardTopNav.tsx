@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { CarbitLogo } from "@/components/brand/CarbitLogo";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useAuth } from "@/contexts/AuthProvider";
 import { useDashboardBadges } from "@/components/layout/DashboardSidebar";
 import { primaryNav, secondaryNav } from "@/lib/dashboard-nav";
+import { isUsaAuctionsHref, wantsUsaAuctionsFromQuery } from "@/lib/auction-entry";
 import { cn } from "@/lib/utils";
 import { IconBell, IconCoin, IconHeart } from "@/components/icons";
 
@@ -66,13 +67,25 @@ function HeaderIconLink({
 
 export function DashboardTopNav() {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const badges = useDashboardBadges();
 
   if (!user) return null;
 
-  const isActive = (href: string) =>
-    pathname === href || pathname.startsWith(href + "/");
+  const isActive = (href: string) => {
+    if (isUsaAuctionsHref(href)) {
+      return (
+        pathname === "/app/search" &&
+        wantsUsaAuctionsFromQuery(searchParams.get("category"))
+      );
+    }
+    const pathOnly = href.split("?")[0];
+    if (pathOnly === "/app/search") {
+      return pathname === "/app/search" && !wantsUsaAuctionsFromQuery(searchParams.get("category"));
+    }
+    return pathname === pathOnly || pathname.startsWith(pathOnly + "/");
+  };
 
   const planId = user.plan || "free";
   const isFree = planId === "free";

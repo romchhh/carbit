@@ -1,5 +1,5 @@
 import { SVGProps } from "react";
-import { Car, Coins, Pencil, Scale, Trash2, User, type LucideIcon } from "lucide-react";
+import { Car, Coins, Gavel, Pencil, Scale, Trash2, User, type LucideIcon } from "lucide-react";
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
@@ -244,6 +244,7 @@ export const IconCoin = lucideIcon(Coins);
 export const IconUser = lucideIcon(User);
 
 export const IconCar = lucideIcon(Car);
+export const IconGavel = lucideIcon(Gavel);
 export const IconCompare = lucideIcon(Scale);
 
 export const IconCreditCard = icon(

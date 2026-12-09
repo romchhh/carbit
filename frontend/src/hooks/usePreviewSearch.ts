@@ -207,6 +207,10 @@ export function usePreviewSearch(
         ? nextFilters.auctionSources
         : [...DEFAULT_AUCTION_SOURCES]
       ) as string[],
+      auction_timing: (() => {
+        const t = String(nextFilters.auctionTiming || "").trim().toLowerCase();
+        return t === "upcoming" || t === "live" || t === "ended" ? t : null;
+      })(),
     };
   }, []);
 

@@ -9,10 +9,12 @@ import { useAuth } from "@/contexts/AuthProvider";
 import { CarbitLogo } from "@/components/brand/CarbitLogo";
 import { IconBell, IconArrowRight, IconX } from "@/components/icons";
 import { InstagramLink } from "@/components/social/InstagramLink";
+import { APP_AUCTIONS_HREF, wantsUsaAuctionsFromQuery } from "@/lib/auction-entry";
 
 const navLinks = [
   { href: "/", label: "Головна" },
   { href: "/#search", label: "Пошук" },
+  { href: APP_AUCTIONS_HREF, label: "Аукціони" },
   { href: "/#how-it-works", label: "Як працює" },
   { href: "/pricing", label: "Тарифи" },
   { href: "/#faq", label: "FAQ" },
@@ -22,6 +24,7 @@ export function Header() {
   const { user, logout } = useAuth();
   const isLoggedIn = !!user;
   const pathname = usePathname();
+  const [usaNavActive, setUsaNavActive] = useState(false);
   const onHero = pathname === "/";
   const [heroInView, setHeroInView] = useState(onHero);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -66,6 +69,16 @@ export function Header() {
   }, [pathname]);
 
   useEffect(() => {
+    if (pathname !== "/app/search" && pathname !== "/search") {
+      setUsaNavActive(false);
+      return;
+    }
+    setUsaNavActive(
+      wantsUsaAuctionsFromQuery(new URLSearchParams(window.location.search).get("category")),
+    );
+  }, [pathname]);
+
+  useEffect(() => {
     const onClickOutside = (e: MouseEvent) => {
       if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
         setUserMenuOpen(false);
@@ -97,7 +110,9 @@ export function Header() {
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";
     if (href.includes("#")) return false;
-    return pathname === href || pathname.startsWith(href + "/");
+    if (href.includes("category=usa")) return usaNavActive;
+    const pathOnly = href.split("?")[0];
+    return pathname === pathOnly || pathname.startsWith(pathOnly + "/");
   };
 
   const navLinkClass = (href: string) => cn(
@@ -191,6 +206,13 @@ export function Header() {
                         onClick={() => setUserMenuOpen(false)}
                       >
                         Мої пошуки
+                      </Link>
+                      <Link
+                        href={APP_AUCTIONS_HREF}
+                        className="block px-4 py-2 text-[13px] text-ink hover:bg-surface transition-colors"
+                        onClick={() => setUserMenuOpen(false)}
+                      >
+                        Аукціони
                       </Link>
                       <Link
                         href="/app/account"
@@ -330,6 +352,13 @@ export function Header() {
                   <InstagramLink variant="light" />
                 </div>
                 <div className="text-white/60 text-[12px] px-2 mb-1">{user?.name}</div>
+                <Link
+                  href={APP_AUCTIONS_HREF}
+                  onClick={() => setMenuOpen(false)}
+                  className="flex items-center justify-center w-full py-2.5 rounded-full border border-white/25 text-white text-[13px] font-medium hover:bg-white/10 transition-colors"
+                >
+                  Аукціони
+                </Link>
                 <Link
                   href="/app/account"
                   onClick={() => setMenuOpen(false)}

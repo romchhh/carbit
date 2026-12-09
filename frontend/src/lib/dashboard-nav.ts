@@ -5,10 +5,12 @@ import {
   IconCreditCard,
   IconUser,
   IconCar,
+  IconGavel,
   IconGlobe,
   IconCompare,
   IconShield,
 } from "@/components/icons";
+import { APP_AUCTIONS_HREF } from "@/lib/auction-entry";
 
 export type NavBadgeKey = "notifications" | "monitors";
 
@@ -24,6 +26,13 @@ export type DashboardNavItem = {
 
 export const primaryNav: DashboardNavItem[] = [
   { href: "/app/dashboard", icon: IconSearch, label: "Пошук", shortLabel: "Пошук", tourId: "nav-dashboard" },
+  {
+    href: APP_AUCTIONS_HREF,
+    icon: IconGavel,
+    label: "Аукціони",
+    shortLabel: "Аукціони",
+    tourId: "nav-auctions",
+  },
   {
     href: "/app/monitors",
     icon: IconCar,
@@ -51,11 +60,11 @@ export const secondaryNav: DashboardNavItem[] = [
   { href: "/app/suggest-source", icon: IconGlobe, label: "Запропонувати джерело", tourId: "nav-suggest-source" },
 ];
 
-/** Bottom bar: акаунт — у шапці (аватар). */
+/** Bottom bar: акаунт — у шапці (аватар). Аукціони — у десктоп-меню. */
 export const mobileNav: DashboardNavItem[] = [
-  primaryNav[0],
-  primaryNav[1],
-  primaryNav[2],
-  primaryNav[3],
-  primaryNav[4],
+  primaryNav[0], // Пошук
+  primaryNav[2], // Моніторинги
+  primaryNav[3], // VIN
+  primaryNav[4], // Обране
+  primaryNav[5], // Сповіщення
 ];

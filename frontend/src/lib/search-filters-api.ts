@@ -76,6 +76,7 @@ export type BackendSearchFilters = {
   bid_from?: number | null;
   bid_to?: number | null;
   auctions?: string[] | null;
+  auction_timing?: string | null;
   notify_bidding_start?: boolean | null;
 };
 
@@ -247,6 +248,10 @@ export function toBackendSearchFilters(filters: SearchFilterState): BackendSearc
     bid_from: parseNumber(synced.auctionBidFrom),
     bid_to: parseNumber(synced.auctionBidTo),
     auctions,
+    auction_timing: (() => {
+      const t = String(synced.auctionTiming || "").trim().toLowerCase();
+      return t === "upcoming" || t === "live" || t === "ended" ? t : null;
+    })(),
     // За замовчуванням увімкнено; вимкнути лише явною галочкою off.
     notify_bidding_start: synced.notifyBiddingStart !== false,
   };
@@ -553,6 +558,7 @@ export function fromBackendSearchFilters(
     auctionExcludeDamages: [],
     auctionBidFrom: "",
     auctionBidTo: "",
+    auctionTiming: "upcoming",
     notifyBiddingStart: true,
     ...(category === "usa"
       ? {
@@ -579,6 +585,13 @@ export function fromBackendSearchFilters(
             ((raw.acv_to as number | null) ?? (raw.price_to as number | null)) ?? null,
           ),
           name: String(raw.keyword || ""),
+          auctionTiming: (() => {
+            const t = String(raw.auction_timing || "").trim().toLowerCase();
+            if (t === "upcoming" || t === "live" || t === "ended") return t;
+            // Старі монітори без поля — як раніше: усі лоти.
+            if (raw.auction_timing == null) return "" as const;
+            return "" as const;
+          })(),
           notifyBiddingStart:
             raw.notify_bidding_start === false || raw.notify_bidding_start === "false"
               ? false
@@ -615,6 +628,7 @@ const COMPARE_KEYS: (keyof BackendSearchFilters)[] = [
   "bid_from",
   "bid_to",
   "auctions",
+  "auction_timing",
   "notify_bidding_start",
   "engine_volume_from",
   "engine_volume_to",

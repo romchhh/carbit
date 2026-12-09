@@ -32,7 +32,8 @@ export function middleware(request: NextRequest) {
     }
     if (!token) {
       const loginUrl = new URL("/auth/login", request.url);
-      loginUrl.searchParams.set("redirect", pathname);
+      const redirectTarget = `${pathname}${request.nextUrl.search || ""}`;
+      loginUrl.searchParams.set("redirect", redirectTarget);
       return NextResponse.redirect(loginUrl);
     }
     return withNoIndex(NextResponse.next());

@@ -96,6 +96,49 @@ def test_bidding_window():
     assert is_bidding_window(None, now=now) is False
 
 
+def test_auction_timing_phase():
+    from app.services.auctions.timing import auction_phase, listing_matches_timing
+
+    now = datetime(2026, 12, 9, 15, 0, tzinfo=timezone.utc)
+    assert auction_phase(now, now=now) == "live"
+    assert auction_phase(now + timedelta(hours=5), now=now) == "upcoming"
+    assert auction_phase(now - timedelta(hours=5), now=now) == "ended"
+    assert auction_phase(None, now=now) is None
+
+    upcoming = _lot(
+        source_data={
+            "odometer_miles": 30000,
+            "current_bid": 4100,
+            "acv": 12000,
+            "damage": "Side",
+            "auction_datetime": (now + timedelta(hours=5)).isoformat(),
+        }
+    )
+    ended = _lot(
+        id="iaai_2-SID",
+        source_data={
+            "odometer_miles": 30000,
+            "current_bid": 4100,
+            "acv": 12000,
+            "damage": "Side",
+            "auction_datetime": (now - timedelta(hours=5)).isoformat(),
+        },
+    )
+    assert listing_matches_timing(upcoming, "upcoming", now=now) is True
+    assert listing_matches_timing(upcoming, "ended", now=now) is False
+    assert listing_matches_timing(ended, "ended", now=now) is True
+    assert listing_matches_timing(ended, None, now=now) is True
+
+
+def test_search_filters_to_auction_timing():
+    auction = search_filters_to_auction(
+        SearchFilters(category="usa", brand="Toyota", auction_timing="live")
+    )
+    assert auction.auction_timing == "live"
+    auction_all = search_filters_to_auction(SearchFilters(category="usa", auction_timing="nope"))
+    assert auction_all.auction_timing is None
+
+
 def test_listing_matches_auction_monitor():
     filters = SearchFilters(
         category="usa",

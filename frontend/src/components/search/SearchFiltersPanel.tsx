@@ -145,6 +145,9 @@ export function SearchFiltersPanel({
       }
       nextPatch.auctionBidFrom = filters.auctionBidFrom || "";
       nextPatch.auctionBidTo = filters.auctionBidTo || "";
+      if (!filters.auctionTiming) {
+        nextPatch.auctionTiming = "upcoming";
+      }
       if (typeof filters.notifyBiddingStart !== "boolean") {
         nextPatch.notifyBiddingStart = true;
       }
@@ -552,7 +555,7 @@ export function SearchFiltersPanel({
             </span>
           </button>
 
-          {!usaMode && monitorSlot ? (
+          {monitorSlot ? (
             <div className="space-y-2">
               {monitorSlot}
               {saveSuccess && !monitorConnected && (
@@ -565,13 +568,7 @@ export function SearchFiltersPanel({
             </div>
           ) : null}
 
-          {usaMode ? (
-            <p className="text-[12px] leading-snug text-muted">
-              Моніторинг аукціонів США зʼявиться пізніше — зараз лише live-пошук лотів.
-            </p>
-          ) : null}
-
-          {onSave && !monitorSlot && !usaMode && (
+          {onSave && !monitorSlot && (
             <SaveSearchCTA
               onSave={onSave}
               saving={saving}
