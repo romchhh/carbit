@@ -1383,6 +1383,38 @@ def _is_better_published(candidate: str | None, current: str | None) -> bool:
     return bool(parse_olx_published_text(candidate) or _parse_iso_datetime(candidate))
 
 
+def merge_olx_listing_fields(target: OlxListing, source: OlxListing) -> None:
+    """Доповнює картку зі списку полями з повного API-офера (без HTML)."""
+    if not source:
+        return
+    if source.description and not target.description:
+        target.description = source.description
+    if source.vin and not target.vin:
+        target.vin = source.vin
+    if source.price and not target.price:
+        target.price = source.price
+    if source.currency and not target.currency:
+        target.currency = source.currency
+    if source.year and not target.year:
+        target.year = source.year
+    if source.mileage and not target.mileage:
+        target.mileage = source.mileage
+    if source.city and not target.city:
+        target.city = source.city
+    if _is_better_published(source.published, target.published):
+        target.published = source.published
+    photos = [url for url in (source.photos or []) if is_valid_image_url(url)]
+    if photos and len(photos) > len(target.photos or []):
+        target.photos = photos
+        target.photo_url = photos[0]
+    elif source.photo_url and is_valid_image_url(source.photo_url) and not target.photo_url:
+        target.photo_url = source.photo_url
+    if source.specs:
+        target.specs = {**(target.specs or {}), **source.specs}
+    if source.raw_params:
+        target.raw_params = {**(target.raw_params or {}), **source.raw_params}
+
+
 def apply_details_to_listing(listing: OlxListing, details: dict) -> None:
     if not details:
         return

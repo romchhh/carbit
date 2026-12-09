@@ -16,7 +16,7 @@ export function AccidentBadge({ variant = "pill", className }: Props) {
     return (
       <span
         className={cn(
-          "rounded-full bg-amber-600 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm",
+          "rounded-md bg-ink/70 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white backdrop-blur-sm",
           className,
         )}
       >
@@ -29,7 +29,7 @@ export function AccidentBadge({ variant = "pill", className }: Props) {
     return (
       <span
         className={cn(
-          "inline-flex rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-amber-800 ring-1 ring-amber-200/80",
+          "inline-flex rounded-md bg-surface px-2 py-0.5 text-[11px] font-medium text-ink/70",
           className,
         )}
       >
@@ -41,7 +41,7 @@ export function AccidentBadge({ variant = "pill", className }: Props) {
   return (
     <span
       className={cn(
-        "rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200/80",
+        "rounded-md bg-surface px-2 py-0.5 text-[11px] font-medium text-ink/70",
         className,
       )}
     >

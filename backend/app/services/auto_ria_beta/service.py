@@ -65,7 +65,12 @@ async def fetch_auto_ria_beta_batch(
     need: int | None = None,
     seen_ids: set[str] | None = None,
 ) -> AutoRiaBetaBatch:
-    """Тягне обмежену кількість HTML-сторінок пошуку (без повного обходу каталогу)."""
+    """Тягне обмежену кількість HTML-сторінок пошуку (без повного обходу каталогу).
+
+    Перша сторінка — послідовно (потрібен market_total); решта — паралельно.
+    """
+    import asyncio
+
     cap = min(need, POOL_MAX_ITEMS) if need is not None else POOL_MAX_ITEMS
     html_pages = max(html_pages, 1)
     start_page = max(start_page, 0)
@@ -77,26 +82,7 @@ async def fetch_auto_ria_beta_batch(
     last_page = min(start_page + html_pages, MAX_PAGES)
     exhausted = start_page >= MAX_PAGES
 
-    while html_page < last_page and len(collected_cars) < cap:
-        params = await filters_to_html_params(
-            filters, page=html_page, size=PAGE_SIZE, sort_by=sort_by
-        )
-        try:
-            page_cars, page_total = await client.fetch_search_page(params)
-        except AutoRiaBetaError as exc:
-            logger.warning("auto_ria_beta html page=%s failed", html_page, exc_info=True)
-            if html_page == start_page and not collected_cars:
-                return AutoRiaBetaBatch(
-                    listings=[],
-                    market_total=total,
-                    next_html_page=html_page,
-                    exhausted=True,
-                    error=str(exc),
-                )
-            exhausted = True
-            break
-
-        total = max(total, page_total)
+    def _absorb(page_cars) -> int:
         added = 0
         for car in apply_client_filters(page_cars, filters):
             key = f"n:{car.car_id}" if car.is_new else str(car.car_id)
@@ -107,17 +93,64 @@ async def fetch_auto_ria_beta_batch(
             added += 1
             if len(collected_cars) >= cap:
                 break
+        return added
 
+    # 1) Перша сторінка — завжди синхронно (total + early exit).
+    if html_page < last_page and len(collected_cars) < cap:
+        params = await filters_to_html_params(
+            filters, page=html_page, size=PAGE_SIZE, sort_by=sort_by
+        )
+        try:
+            page_cars, page_total = await client.fetch_search_page(params)
+        except AutoRiaBetaError as exc:
+            logger.warning("auto_ria_beta html page=%s failed", html_page, exc_info=True)
+            return AutoRiaBetaBatch(
+                listings=[],
+                market_total=0,
+                next_html_page=html_page,
+                exhausted=True,
+                error=str(exc),
+            )
+        total = max(total, page_total)
+        _absorb(page_cars)
         html_page += 1
         if not page_cars:
             exhausted = True
-            break
-        if total and (len(seen) >= total or (start_page == 0 and len(collected_cars) >= total)):
+        if total and (len(seen) >= total or len(collected_cars) >= total):
             exhausted = True
-            break
-        if added == 0 and not page_cars:
-            exhausted = True
-            break
+
+    # 2) Решта сторінок — паралельно (коли треба глибше за 1 page).
+    remaining_pages = [
+        p for p in range(html_page, last_page) if len(collected_cars) < cap and not exhausted
+    ]
+    if remaining_pages and len(collected_cars) < cap and not exhausted:
+        param_list = await asyncio.gather(
+            *[
+                filters_to_html_params(filters, page=p, size=PAGE_SIZE, sort_by=sort_by)
+                for p in remaining_pages
+            ]
+        )
+        results = await asyncio.gather(
+            *[client.fetch_search_page(params) for params in param_list],
+            return_exceptions=True,
+        )
+        for page_idx, result in zip(remaining_pages, results):
+            html_page = page_idx + 1
+            if isinstance(result, Exception):
+                logger.warning("auto_ria_beta html page=%s failed: %s", page_idx, result)
+                exhausted = True
+                break
+            page_cars, page_total = result
+            total = max(total, int(page_total or 0))
+            _absorb(page_cars)
+            if not page_cars:
+                exhausted = True
+                break
+            if total and len(seen) >= total:
+                exhausted = True
+                break
+            if len(collected_cars) >= cap:
+                break
 
     if html_page >= MAX_PAGES:
         exhausted = True

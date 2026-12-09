@@ -163,6 +163,39 @@ async def _process_group(
         if search and search.is_active:
             searches.append(search)
 
+    # Аукціони США — окремий пайплайн (Copart/IAAI), не UA multi-source.
+    from app.services.auctions.monitor import is_auction_monitor, process_auction_monitor_group
+
+    if searches and all(is_auction_monitor(s.filters) for s in searches):
+        monitor_ids = [search.id for search in searches]
+        monitor_ctx = set_monitor_search_ids(monitor_ids)
+        try:
+            found, new_total, notifications = await process_auction_monitor_group(
+                db,
+                searches,
+                notify=notify,
+                log=log,
+            )
+            if new_total or notifications:
+                await db.commit()
+            await record_monitor_cycle(
+                monitor_ids,
+                event="auction",
+                listings_found=found,
+                listings_new=new_total,
+            )
+            notifications = await _deliver_monitor_telegram_for_searches(
+                db, searches, notifications, log
+            )
+            return found, new_total, notifications
+        except Exception as exc:
+            log.append(f"  ✗ Auction monitor: {exc}")
+            logger.exception("Auction monitor group failed")
+            await record_monitor_cycle(monitor_ids, event="error")
+            return 0, 0, 0
+        finally:
+            reset_monitor_search_ids(monitor_ctx)
+
     monitor_ids = [search.id for search in searches]
     monitor_ctx = set_monitor_search_ids(monitor_ids)
 

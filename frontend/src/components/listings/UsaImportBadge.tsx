@@ -3,24 +3,32 @@
 import {
   LISTING_USA_IMPORT_LABEL,
   LISTING_USA_IMPORT_SHORT_LABEL,
+  listingAuctionLocationLabel,
 } from "@/lib/listing-usa-import";
 import { cn } from "@/lib/utils";
+import type { Listing } from "@/types/api";
 
 type Props = {
   /** Компактний оверлей на фото картки. */
   variant?: "overlay" | "pill" | "label";
   className?: string;
+  /** Для «Авто в США / Канаді» за локацією лота. */
+  listing?: Listing | null;
 };
 
-/** Позначка «пригнано з США» для карток оголошень. */
-export function UsaImportBadge({ variant = "pill", className }: Props) {
-  const label = variant === "overlay" ? LISTING_USA_IMPORT_SHORT_LABEL : LISTING_USA_IMPORT_LABEL;
+/** Позначка локації аукціону / імпорту США. */
+export function UsaImportBadge({ variant = "pill", className, listing }: Props) {
+  const label = listing
+    ? listingAuctionLocationLabel(listing, { short: variant === "overlay" })
+    : variant === "overlay"
+      ? LISTING_USA_IMPORT_SHORT_LABEL
+      : LISTING_USA_IMPORT_LABEL;
 
   if (variant === "overlay") {
     return (
       <span
         className={cn(
-          "rounded-full bg-indigo-700 px-2.5 py-1 text-[10px] font-bold tracking-wide text-white shadow-sm",
+          "rounded-md bg-ink/70 px-2 py-0.5 text-[10px] font-medium tracking-wide text-white backdrop-blur-sm",
           className,
         )}
       >
@@ -33,7 +41,7 @@ export function UsaImportBadge({ variant = "pill", className }: Props) {
     return (
       <span
         className={cn(
-          "inline-flex rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-bold tracking-wide text-indigo-900 ring-1 ring-indigo-200/80",
+          "inline-flex rounded-md bg-surface px-2 py-0.5 text-[11px] font-medium text-ink/70",
           className,
         )}
       >
@@ -45,7 +53,7 @@ export function UsaImportBadge({ variant = "pill", className }: Props) {
   return (
     <span
       className={cn(
-        "rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-900 ring-1 ring-indigo-200/80",
+        "rounded-md bg-surface px-2 py-0.5 text-[11px] font-medium text-ink/70",
         className,
       )}
     >

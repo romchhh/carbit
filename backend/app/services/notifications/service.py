@@ -311,6 +311,7 @@ async def _attempt_listing_match_telegram(
         return False
 
     source = listing.source.value if hasattr(listing.source, "value") else str(listing.source)
+    is_auction = source in {"copart", "iaai"}
     from app.services.telegram.media_urls import filter_existing_image_urls
 
     images = filter_existing_image_urls(listing.images)[:1]
@@ -360,6 +361,9 @@ async def _attempt_listing_match_telegram(
                 listing_id=listing.id,
                 alert_line=alert_line,
                 alert_emoji=alert_emoji,
+                primary_button_text="🔗 Відкрити торги" if is_auction else None,
+                primary_url=listing_url if is_auction else None,
+                secondary_source_label="У Carbit" if is_auction else None,
             )
         except (TelegramRateLimit, TelegramPermanentError):
             raise
@@ -433,11 +437,21 @@ async def create_listing_notification(
             db, user.id, listing
         )
 
+    is_auction = source in {"copart", "iaai"}
+    body = (
+        f"{listing.year} · {price_label} · {SOURCE_LABELS.get(source, source)}"
+        if is_auction
+        else f"{listing.year} · {listing.mileage:,} км · {price_label} · {listing.region}"
+    )
+    if is_auction and not cross_source_alert:
+        cross_source_alert = "Новий лот на аукціоні"
+        cross_source_emoji = "🇺🇸"
+
     notification = Notification(
         user_id=user.id,
         type=NotificationType.listing_match,
         title=listing.title,
-        body=f"{listing.year} · {listing.mileage:,} км · {price_label} · {listing.region}",
+        body=body,
         listing_id=listing.id,
         search_id=search.id if search else None,
         payload={
@@ -454,6 +468,7 @@ async def create_listing_notification(
             "transmission": listing.transmission,
             "telegram_skipped_no_chat_id": skipped_no_chat_id,
             "cross_source_alert": cross_source_alert,
+            "auction": is_auction,
         },
     )
     db.add(notification)
@@ -545,7 +560,12 @@ async def notify_monitor_listing_after_link(
         )
         if not notification.sent_telegram and not monitor_telegram_delivery_done(notification):
             alert_line = (notification.payload or {}).get("cross_source_alert")
-            alert_emoji = "🔗" if alert_line else "🚗"
+            src = listing.source.value if hasattr(listing.source, "value") else str(listing.source)
+            if src in {"copart", "iaai"}:
+                alert_emoji = "🇺🇸"
+                alert_line = alert_line or "Новий лот на аукціоні"
+            else:
+                alert_emoji = "🔗" if alert_line else "🚗"
             if alert_line is None:
                 alert_line, alert_emoji = await build_cross_source_telegram_alert(
                     db, user.id, listing

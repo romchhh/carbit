@@ -26,12 +26,15 @@ class Source(str, enum.Enum):
     car_market = "car_market"
     lubeavto = "lubeavto"
     reono = "reono"
+    copart = "copart"
+    iaai = "iaai"
 
 
 class NotificationType(str, enum.Enum):
     listing_match = "listing_match"
     price_drop = "price_drop"
     vin_found = "vin_found"
+    auction_bidding_start = "auction_bidding_start"
     system = "system"
 
 
@@ -193,6 +196,8 @@ class Listing(Base):
     description: Mapped[str | None] = mapped_column(String, nullable=True)
     images: Mapped[list] = mapped_column(JSON, default=list)
     url: Mapped[str] = mapped_column(String)
+    # Copart/IAAI meta (auction_datetime, bids, damage…) + інші джерела.
+    source_data: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     seller_name: Mapped[str | None] = mapped_column(String, nullable=True)
     seller_phone: Mapped[str | None] = mapped_column(String, nullable=True)
     seller_telegram: Mapped[str | None] = mapped_column(String, nullable=True)

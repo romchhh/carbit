@@ -27,6 +27,7 @@ from app.services.olx.parser import (
     html_looks_like_results_page,
     html_is_blocked_or_empty_shell,
     listing_needs_enrichment,
+    merge_olx_listing_fields,
     parse_listing_page,
     passes_olx_filters,
 )
@@ -204,6 +205,16 @@ async def _collect_from_params(
         if not listing.url:
             return listing
         async with enrich_sem:
+            # Спочатку внутрішній JSON /api/v1/offers/{id}/ — без HTML.
+            if listing.listing_id:
+                try:
+                    api_full = await client.fetch_offer_by_id(listing.listing_id)
+                except Exception:
+                    api_full = None
+                if api_full is not None:
+                    merge_olx_listing_fields(listing, api_full)
+                    if not listing_needs_enrichment(listing, active):
+                        return listing
             await asyncio.sleep(random.uniform(MIN_DELAY, MAX_DELAY))
             details = await client.fetch_listing_details(listing.url)
         apply_details_to_listing(listing, details)

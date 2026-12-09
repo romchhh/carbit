@@ -31,6 +31,8 @@ const SOURCE_LOGO_ROW = [
   { src: SOURCE_LOGOS.imperiya, alt: "Імперія Авто" },
   { src: SOURCE_LOGOS.udrive, alt: "uDrive" },
   { src: SOURCE_LOGOS.telegram, alt: "Telegram — канали авторинку" },
+  { src: SOURCE_LOGOS.copart, alt: "Copart — аукціони США" },
+  { src: SOURCE_LOGOS.iaai, alt: "IAAI — аукціони США" },
 ] as const;
 
 export default function HomePage() {

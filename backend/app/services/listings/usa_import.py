@@ -58,7 +58,13 @@ def _condition_flags_usa(sd: dict) -> bool | None:
 
 def extract_listing_usa_import(item: ListingOut) -> bool | None:
     """True — пригнано з США, False — явно ні, None — невідомо."""
+    source = (item.source or "").strip().lower()
+    if source in {"copart", "iaai"}:
+        return True
+
     sd = item.source_data if isinstance(item.source_data, dict) else {}
+    if sd.get("usa_import") is True or sd.get("auction") in {"copart", "iaai"}:
+        return True
 
     flags_usa = _condition_flags_usa(sd)
     if flags_usa is True:

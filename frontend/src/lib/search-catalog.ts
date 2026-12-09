@@ -15,7 +15,8 @@ export type SearchResult = ExportListing & {
   model: string;
 };
 
-export type VehicleCategory = "all" | "used" | "new" | "import";
+export type VehicleCategory = "all" | "used" | "new" | "import" | "usa";
+export type AuctionSourceValue = "copart" | "iaai";
 
 export type TriFilterValue = "" | "show" | "hide";
 export type SellerFilterValue = "" | "private" | "dealer";
@@ -83,6 +84,19 @@ export type SearchFilterState = {
   /** Кастомний діапазон публікації (datetime-local). */
   publishedFrom: string;
   publishedTo: string;
+  /** Категорія «🇺🇸 З США»: джерела аукціонів. */
+  auctionSources: AuctionSourceValue[];
+  /** Макс. пробіг у милях (Copart/IAAI). */
+  maxOdometerMiles: string;
+  /** Типи пошкоджень для включення (canonical Copart codes). */
+  auctionDamages: string[];
+  /** Типи пошкоджень для виключення (напр. WATER/FLOOD). */
+  auctionExcludeDamages: string[];
+  /** Поточна ставка на аукціоні ($). ACV — через priceFrom/priceTo. */
+  auctionBidFrom: string;
+  auctionBidTo: string;
+  /** Моніторинг: сповістити в Telegram, коли почнуться торги по лоту. */
+  notifyBiddingStart: boolean;
 };
 
 export type SortOption =
@@ -243,12 +257,24 @@ export function publishedOlderThanDaysFromLabel(label: string): PublishedOlderTh
   return PUBLISHED_OLDER_THAN_OPTIONS.find(o => o.label === normalized)?.value ?? "";
 }
 
-export const CATEGORY_OPTIONS: { value: VehicleCategory; label: string }[] = [
+export const CATEGORY_OPTIONS: { value: VehicleCategory; label: string; hint?: string }[] = [
   { value: "all", label: "Всі" },
   { value: "used", label: "Вживані" },
   { value: "new", label: "Нові" },
   { value: "import", label: "Під пригон" },
+  { value: "usa", label: "З США", hint: "🇺🇸" },
 ];
+
+export const AUCTION_SOURCE_OPTIONS: { value: AuctionSourceValue; label: string }[] = [
+  { value: "copart", label: "Copart" },
+  { value: "iaai", label: "IAAI" },
+];
+
+export const DEFAULT_AUCTION_SOURCES: AuctionSourceValue[] = ["copart", "iaai"];
+
+export function isUsaAuctionCategory(category: VehicleCategory | string | null | undefined): boolean {
+  return category === "usa";
+}
 
 export const PRICE_CURRENCY_OPTIONS = [
   { value: "USD" as const, label: "$", suffix: "$" },
@@ -334,6 +360,13 @@ export const DEFAULT_FILTERS: SearchFilterState = {
   publishedOlderThanDays: "",
   publishedFrom: "",
   publishedTo: "",
+  auctionSources: [...DEFAULT_AUCTION_SOURCES],
+  maxOdometerMiles: "",
+  auctionDamages: [],
+  auctionExcludeDamages: [],
+  auctionBidFrom: "",
+  auctionBidTo: "",
+  notifyBiddingStart: true,
 };
 
 export const CATALOG_LISTINGS: SearchResult[] = [

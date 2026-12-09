@@ -10,6 +10,8 @@ export const SOURCE_LOGOS = {
   telegram: "/icons/source-telegram.png",
   imperiya: "/icons/source-imperiya.png",
   udrive: "/icons/source-udrive.png",
+  copart: "/icons/source-copart.png",
+  iaai: "/icons/source-iaai.png",
 } as const;
 
 export const LANDING_IMAGES = {

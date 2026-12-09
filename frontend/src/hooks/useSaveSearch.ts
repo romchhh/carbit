@@ -30,10 +30,15 @@ export function useSaveSearch(onSaved?: (search: SearchQuery) => void) {
           toBackendSearchFilters(filters),
           seedListings,
         );
+        const isUsa = filters.category === "usa";
         setSaveSuccess(
-          seedListings.length > 0
-            ? "Моніторинг збережено! Поточні авто вже в «Мої моніторинги» — нові позначимо окремо."
-            : "Моніторинг збережено! Нові авто з’являться в Telegram та в «Мої моніторинги».",
+          isUsa
+            ? filters.notifyBiddingStart
+              ? "Моніторинг аукціонів збережено! Нові лоти + сповіщення, коли почнуться торги."
+              : "Моніторинг аукціонів збережено! Нові лоти з’являться в Telegram."
+            : seedListings.length > 0
+              ? "Моніторинг збережено! Поточні авто вже в «Мої моніторинги» — нові позначимо окремо."
+              : "Моніторинг збережено! Нові авто з’являться в Telegram та в «Мої моніторинги».",
         );
         onSaved?.(created);
       } catch (err) {

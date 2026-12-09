@@ -450,6 +450,55 @@ export const listingSearch = {
     ),
 };
 
+export type AuctionSearchPayload = {
+  brand?: string | null;
+  makes?: string[] | null;
+  model?: string | null;
+  models?: string[] | null;
+  year_from?: number | null;
+  year_to?: number | null;
+  max_odometer_miles?: number | null;
+  keyword?: string | null;
+  damages?: string[] | null;
+  exclude_damages?: string[] | null;
+  acv_from?: number | null;
+  acv_to?: number | null;
+  bid_from?: number | null;
+  bid_to?: number | null;
+  auctions?: string[] | null;
+};
+
+/** Live US auctions (Copart / IAAI) — той самий short-TTL кеш, що й звичайний пошук. */
+export const auctionSearch = {
+  search: (
+    filters: AuctionSearchPayload,
+    page = 1,
+    perPage = 20,
+    signal?: AbortSignal,
+  ) =>
+    cachedAutoRiaSearch(
+      {
+        filters: filters as unknown as BackendSearchFilters,
+        page,
+        perPage,
+        sortBy: "auction",
+        mode: "preview",
+      },
+      () =>
+        request<PaginatedListings>(
+          `/auctions/search?page=${page}&per_page=${perPage}`,
+          { method: "POST", body: JSON.stringify(filters), signal },
+        ),
+      signal,
+    ),
+  enrich: (listing: Listing, signal?: AbortSignal) =>
+    request<Listing>("/auctions/enrich", {
+      method: "POST",
+      body: JSON.stringify({ listing }),
+      signal,
+    }),
+};
+
 export const fx = {
   rates: async () => {
     if (!fxRatesStale()) return;

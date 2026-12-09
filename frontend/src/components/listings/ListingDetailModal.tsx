@@ -10,6 +10,7 @@ import { ListingShareButton } from "@/components/listings/ListingShareButton";
 import { ListingPhoto } from "@/components/listings/ListingPhoto";
 import { ListingPlateBadge } from "@/components/listings/ListingPlateBadge";
 import { PublishedTimeBadge } from "@/components/listings/PublishedTimeBadge";
+import { AuctionTimeBadge } from "@/components/listings/AuctionTimeBadge";
 import { AccidentBadge } from "@/components/listings/AccidentBadge";
 import { UsaImportBadge } from "@/components/listings/UsaImportBadge";
 import { useListingCompare } from "@/hooks/useListingCompare";
@@ -50,11 +51,18 @@ import {
 } from "@/lib/listing-specs";
 import { cn, formatMileage, publishedAgoLabel } from "@/lib/utils";
 import { ListingPriceDisplay } from "@/components/listings/ListingPriceDisplay";
+import { ListingSpecChips } from "@/components/listings/ListingSpecChips";
 import { resolveDisplayCurrency, type DisplayCurrency } from "@/lib/display-currency";
 import { resolveListingAccidentHad } from "@/lib/listing-accident";
 import { resolveListingUsaImport } from "@/lib/listing-usa-import";
 import { resolveListingImages } from "@/lib/listing-image-url";
-import { listings as listingsApi } from "@/lib/api";
+import {
+  auctionMetaLine,
+  resolveAuctionDatetime,
+} from "@/lib/auction-listing";
+import { AuctionListingDetails } from "@/components/listings/AuctionListingDetails";
+import { isAuctionListing, listingSellerLabel } from "@/lib/listing-seller";
+import { auctionSearch, listings as listingsApi } from "@/lib/api";
 import type { Listing } from "@/types/api";
 
 type Props = {
@@ -105,6 +113,41 @@ export function ListingDetailModal({
 
   useEffect(() => {
     if (!listingProp) return;
+
+    // Аукціони США: підтягуємо повну галерею/деталі як gallery у звичайному пошуку.
+    if (isAuctionListing(listingProp)) {
+      const sd =
+        listingProp.source_data && typeof listingProp.source_data === "object"
+          ? (listingProp.source_data as Record<string, unknown>)
+          : {};
+      const alreadyEnriched =
+        sd.details_enriched === true &&
+        (sd.gallery_enriched === true || (listingProp.images?.length ?? 0) > 1);
+      if (alreadyEnriched) {
+        setPhotosLoading(false);
+        return;
+      }
+      let cancelled = false;
+      setPhotosLoading(true);
+      void auctionSearch
+        .enrich(listingProp)
+        .then(enriched => {
+          if (cancelled) return;
+          const merged = keepListingMirrors(enriched, listingProp);
+          setLiveListing(merged);
+          onListingUpdate?.(merged);
+        })
+        .catch(() => {
+          /* лишаємо картку зі списку */
+        })
+        .finally(() => {
+          if (!cancelled) setPhotosLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
     const needsPhotos =
       listingShouldFetchGallery(listingProp) ||
       (listingProp.source === "telegram" &&
@@ -276,12 +319,16 @@ export function ListingDetailModal({
 
   const photos = resolveListingImages(listing.images);
   const hasAutoRiaDetails = listingHasAutoRiaDetails(listing);
-  const descriptionText = (() => {
-    const fromListing = (listing.description || "").trim();
-    if (fromListing) return fromListing;
-    const fromSource = listing.source_data?.description;
-    return typeof fromSource === "string" ? fromSource.trim() : "";
-  })();
+  const isAuction = isAuctionListing(listing);
+  // Синтетичний опис аукціону дублює чіпи/спеки — показуємо лише реальний текст.
+  const descriptionText = isAuction
+    ? ""
+    : (() => {
+        const fromListing = (listing.description || "").trim();
+        if (fromListing) return fromListing;
+        const fromSource = listing.source_data?.description;
+        return typeof fromSource === "string" ? fromSource.trim() : "";
+      })();
 
   const highlights = hasAutoRiaDetails ? [] : getAutoRiaHighlights(listing.source_data);
   const mileageKm = resolveListingMileage(listing);
@@ -292,27 +339,28 @@ export function ListingDetailModal({
   const source = listing.source_data ?? {};
   const priceUsd = typeof source.USD === "number" ? source.USD : null;
   const priceEur = typeof source.EUR === "number" ? source.EUR : null;
-
-  const specs = hasAutoRiaDetails
+  const auctionDatetime = isAuction ? resolveAuctionDatetime(listing) : null;
+  const auctionMeta = isAuction ? auctionMetaLine(listing) : "";
+  const specs = hasAutoRiaDetails || isAuction
     ? []
     : [
-        { label: "Рік", value: listing.year ? String(listing.year) : "—" },
-        { label: "Пробіг", value: mileageKm != null && mileageKm > 0 ? formatMileage(mileageKm) : "—" },
-        {
-          label: "Обʼєм двигуна",
-          value: engineVolume != null ? formatEngineVolume(engineVolume) : "—",
-        },
-        { label: "Паливо", value: listing.fuel || "—" },
-        { label: "КПП", value: listing.transmission || "—" },
-        { label: "Регіон", value: listing.region || "—" },
-        {
-          label: "Продавець",
-          value: listing.seller_type === "dealer" ? "Автосалон" : "Приват",
-        },
-        ...(listing.vin ? [{ label: "VIN", value: listing.vin }] : []),
-        ...(priceUsd ? [{ label: "Ціна USD", value: priceUsd.toLocaleString("uk-UA") }] : []),
-        ...(priceEur ? [{ label: "Ціна EUR", value: priceEur.toLocaleString("uk-UA") }] : []),
-      ];
+          { label: "Рік", value: listing.year ? String(listing.year) : "—" },
+          { label: "Пробіг", value: mileageKm != null && mileageKm > 0 ? formatMileage(mileageKm) : "—" },
+          {
+            label: "Обʼєм двигуна",
+            value: engineVolume != null ? formatEngineVolume(engineVolume) : "—",
+          },
+          { label: "Паливо", value: listing.fuel || "—" },
+          { label: "КПП", value: listing.transmission || "—" },
+          { label: "Регіон", value: listing.region || "—" },
+          {
+            label: "Продавець",
+            value: listingSellerLabel(listing),
+          },
+          ...(listing.vin ? [{ label: "VIN", value: listing.vin }] : []),
+          ...(priceUsd ? [{ label: "Ціна USD", value: priceUsd.toLocaleString("uk-UA") }] : []),
+          ...(priceEur ? [{ label: "Ціна EUR", value: priceEur.toLocaleString("uk-UA") }] : []),
+        ];
 
   return (
     <div
@@ -471,7 +519,11 @@ export function ListingDetailModal({
               </>
             )}
             <div className="pointer-events-none absolute bottom-3 left-3">
-              <PublishedTimeBadge date={listing.published_at} short />
+              {auctionDatetime ? (
+                <AuctionTimeBadge datetime={auctionDatetime} short />
+              ) : (
+                <PublishedTimeBadge date={listing.published_at} short />
+              )}
             </div>
             {plateLabel ? (
               <div className="pointer-events-none absolute bottom-3 left-1/2 z-[1] -translate-x-1/2">
@@ -553,7 +605,11 @@ export function ListingDetailModal({
                     </>
                   )}
                   <div className="absolute bottom-2 left-2">
-                    <PublishedTimeBadge date={listing.published_at} short />
+                    {auctionDatetime ? (
+                      <AuctionTimeBadge datetime={auctionDatetime} short />
+                    ) : (
+                      <PublishedTimeBadge date={listing.published_at} short />
+                    )}
                   </div>
                   {plateLabel ? (
                     <div className="pointer-events-none absolute bottom-2 left-1/2 z-[1] -translate-x-1/2">
@@ -583,93 +639,72 @@ export function ListingDetailModal({
                 )}
               </div>
 
-              <div className="w-1/2 min-w-0">
+              <div className="flex w-1/2 min-w-0 flex-col self-stretch">
                 <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
-                    <h2 id="listing-modal-title" className="text-[20px] font-bold leading-snug text-ink">
+                    <h2 id="listing-modal-title" className="text-[20px] font-semibold leading-snug tracking-tight text-ink">
                       {isNewCar && <strong className="text-blue-600">НОВИЙ </strong>}
                       {listing.title}
                     </h2>
-                    {(hadAccident || isUsaImport) && (
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {hadAccident && <AccidentBadge variant="label" />}
-                        {isUsaImport && <UsaImportBadge variant="label" />}
-                      </div>
+                    {isAuction ? (
+                      auctionMeta ? (
+                        <p className="mt-1.5 text-[13px] text-muted">{auctionMeta}</p>
+                      ) : null
+                    ) : (
+                      <>
+                        {(hadAccident || isUsaImport) && (
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {hadAccident && <AccidentBadge variant="label" />}
+                            {isUsaImport && <UsaImportBadge variant="label" listing={listing} />}
+                          </div>
+                        )}
+                        <p className="mt-1 text-[13px] text-muted">
+                          {listing.brand} {listing.model}
+                        </p>
+                        {publishedAgoLabel(listing.published_at) ? (
+                          <p className="mt-1 text-[12px] text-muted/80">
+                            {publishedAgoLabel(listing.published_at)}
+                          </p>
+                        ) : null}
+                      </>
                     )}
-                    <p className="mt-1 text-[13px] text-muted">
-                      {listing.brand} {listing.model}
-                    </p>
                     {plateLabel ? (
                       <div className="mt-3">
                         <ListingPlateBadge plate={plateLabel} size="md" />
                       </div>
                     ) : null}
-                    {publishedAgoLabel(listing.published_at) && (
-                      <p className="mt-1 text-[12px] text-muted/80">
-                        {publishedAgoLabel(listing.published_at)}
-                      </p>
-                    )}
                   </div>
                   <div className="shrink-0 text-right">
                     {listing && (
                       <ListingPriceDisplay
                         listing={listing}
                         displayCurrency={displayCurrency}
-                        priceClassName="text-[26px]"
+                        priceClassName="text-[24px] leading-none"
                         className="items-end"
                       />
                     )}
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-wrap gap-1.5">
-                  {listing.year > 0 && (
-                    <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-ink">
-                      {listing.year}
-                    </span>
-                  )}
-                  {mileageKm != null && mileageKm > 0 && (
-                    <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-ink">
-                      {formatMileage(mileageKm)}
-                    </span>
-                  )}
-                  {engineVolume != null && (
-                    <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-ink">
-                      {formatEngineVolume(engineVolume)}
-                    </span>
-                  )}
-                  {listing.transmission && (
-                    <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-ink">
-                      {listing.transmission}
-                    </span>
-                  )}
-                  {listing.fuel && (
-                    <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-ink">
-                      {listing.fuel.split(",")[0]?.trim()}
-                    </span>
-                  )}
-                  {listing.region && (
-                    <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-ink">
-                      {listing.region.split(",")[0]?.trim()}
-                    </span>
-                  )}
-                  <span className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-ink">
-                    {listing.seller_type === "dealer" ? "Автосалон" : "Приват"}
-                  </span>
-                </div>
+                <ListingSpecChips
+                  listing={listing}
+                  className="mt-4"
+                  chipClassName="rounded-md px-2.5 py-1"
+                  showLocation
+                  showSeller
+                  extras={highlights}
+                />
 
-                {highlights.length > 0 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {highlights.map((item, index) => (
-                      <span
-                        key={`${item}-${index}`}
-                        className="rounded-full bg-emerald-light/50 px-2.5 py-1 text-[11px] font-medium text-emerald-dark"
-                      >
-                        {item}
-                      </span>
-                    ))}
+                {descriptionText ? (
+                  <div className="mt-auto border-t border-border/50 pt-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+                      Опис
+                    </p>
+                    <p className="mt-1 text-[12px] leading-relaxed text-muted whitespace-pre-wrap line-clamp-4">
+                      {descriptionText}
+                    </p>
                   </div>
-                )}
+                ) : null}
               </div>
             </div>
           </div>
@@ -678,12 +713,12 @@ export function ListingDetailModal({
             {/* Mobile-only price block (desktop shows it in top row) */}
             <div className="flex flex-wrap items-end justify-between gap-3 sm:hidden">
               <div>
-                {(hadAccident || isUsaImport) && (
+                {!isAuction && (hadAccident || isUsaImport) ? (
                   <div className="mb-3 flex flex-wrap gap-2">
                     {hadAccident && <AccidentBadge variant="label" />}
-                    {isUsaImport && <UsaImportBadge variant="label" />}
+                    {isUsaImport && <UsaImportBadge variant="label" listing={listing} />}
                   </div>
-                )}
+                ) : null}
                 {plateLabel ? (
                   <div className="mb-3">
                     <ListingPlateBadge plate={plateLabel} size="md" />
@@ -693,22 +728,30 @@ export function ListingDetailModal({
                   <ListingPriceDisplay
                     listing={listing}
                     displayCurrency={displayCurrency}
-                    priceClassName="text-[28px]"
+                    priceClassName="text-[26px] leading-none"
                   />
                 )}
-                <p className="mt-1.5 text-[12px] text-muted">
-                  {listing.brand} {listing.model}
-                </p>
-                {publishedAgoLabel(listing.published_at) && (
-                  <p className="mt-1 text-[12px] text-muted/80">
-                    {publishedAgoLabel(listing.published_at)}
-                  </p>
+                {isAuction ? (
+                  auctionMeta ? (
+                    <p className="mt-2 text-[13px] text-muted">{auctionMeta}</p>
+                  ) : null
+                ) : (
+                  <>
+                    <p className="mt-1.5 text-[12px] text-muted">
+                      {listing.brand} {listing.model}
+                    </p>
+                    {publishedAgoLabel(listing.published_at) ? (
+                      <p className="mt-1 text-[12px] text-muted/80">
+                        {publishedAgoLabel(listing.published_at)}
+                      </p>
+                    ) : null}
+                  </>
                 )}
               </div>
             </div>
 
             {descriptionText && (
-              <div>
+              <div className={cn(isAuction && "sm:hidden")}>
                 <h3 className="text-[13px] font-bold text-ink">Опис</h3>
                 <p className="mt-2 text-[13px] leading-relaxed text-muted whitespace-pre-wrap">
                   {descriptionText}
@@ -716,7 +759,9 @@ export function ListingDetailModal({
               </div>
             )}
 
-            {specs.length > 0 && (
+            {isAuction ? (
+              <AuctionListingDetails listing={listing} compact />
+            ) : specs.length > 0 ? (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {specs.map(({ label, value }) => (
                   <div key={label} className="rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5">
@@ -725,7 +770,7 @@ export function ListingDetailModal({
                   </div>
                 ))}
               </div>
-            )}
+            ) : null}
 
             {hasSellerContact(listing) && <SellerContactBlock listing={listing} compact />}
 
@@ -783,6 +828,7 @@ export function ListingDetailModal({
             listing={listing}
             displayCurrency={displayCurrency}
             showOpenLinks
+            showCredit={!isAuction}
             openCtaClassName="w-full"
             vinSize="md"
             vinShowSummary

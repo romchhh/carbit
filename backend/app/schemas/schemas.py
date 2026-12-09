@@ -181,6 +181,32 @@ class EmailBindVerifyRequest(BaseModel):
     code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
+# US auctions (Copart / IAAI) — окремі фільтри від звичайного ринку UA
+class AuctionSearchFilters(BaseModel):
+    brand: Optional[str] = None
+    makes: Optional[list[str]] = None
+    model: Optional[str] = None
+    models: Optional[list[str]] = None
+    year_from: Optional[int] = None
+    year_to: Optional[int] = None
+    # Пробіг у милях (як на Copart/IAAI)
+    max_odometer_miles: Optional[int] = Field(default=None, ge=0, le=500_000)
+    # VIN / модель / вільний текст (Copart freeForm + IAAI FullSearch)
+    keyword: Optional[str] = None
+    # Canonical damage codes: FRONT END, WATER/FLOOD, …
+    damages: Optional[list[str]] = None
+    # Виключити типи (напр. WATER/FLOOD = «не потоплений»)
+    exclude_damages: Optional[list[str]] = None
+    # ACV / орієнтовна вартість ($)
+    acv_from: Optional[int] = Field(default=None, ge=0, le=10_000_000)
+    acv_to: Optional[int] = Field(default=None, ge=0, le=10_000_000)
+    # Поточна ставка ($)
+    bid_from: Optional[int] = Field(default=None, ge=0, le=10_000_000)
+    bid_to: Optional[int] = Field(default=None, ge=0, le=10_000_000)
+    # copart | iaai
+    auctions: Optional[list[str]] = None
+
+
 # Search filters
 class SearchFilters(BaseModel):
     brand: Optional[str] = None
@@ -239,6 +265,21 @@ class SearchFilters(BaseModel):
     published_to: Optional[datetime] = None
     # Для моніторингу / Telegram: лише оголошення за останні N годин
     published_within_hours: Optional[int] = Field(default=None, ge=1, le=168)
+
+    # —— Аукціони США (category=usa) ——
+    # Пробіг у милях (Copart/IAAI)
+    max_odometer_miles: Optional[int] = Field(default=None, ge=0, le=500_000)
+    keyword: Optional[str] = None
+    damages: Optional[list[str]] = None
+    exclude_damages: Optional[list[str]] = None
+    acv_from: Optional[int] = Field(default=None, ge=0, le=10_000_000)
+    acv_to: Optional[int] = Field(default=None, ge=0, le=10_000_000)
+    bid_from: Optional[int] = Field(default=None, ge=0, le=10_000_000)
+    bid_to: Optional[int] = Field(default=None, ge=0, le=10_000_000)
+    # copart | iaai
+    auctions: Optional[list[str]] = None
+    # Telegram: сповістити, коли почнуться торги по вже знайдених лотах
+    notify_bidding_start: Optional[bool] = None
 
     @field_validator("currency", mode="before")
     @classmethod
@@ -391,6 +432,11 @@ class SourceStatusOut(BaseModel):
     error: Optional[str] = None
     request: Optional[str] = None
     pending: bool = False
+
+
+class AuctionEnrichRequest(BaseModel):
+    """Підвантажити повну картку (галерея/деталі) для модалки."""
+    listing: ListingOut
 
 
 class PaginatedListings(BaseModel):

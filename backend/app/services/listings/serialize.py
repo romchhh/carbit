@@ -38,9 +38,14 @@ def listing_to_out(listing: Listing) -> ListingOut:
 
     vin = extract_vin(listing.description, listing.title) or getattr(listing, "vin", None)
 
-    source_data = None
+    stored_sd = getattr(listing, "source_data", None)
+    source_data = dict(stored_sd) if isinstance(stored_sd, dict) else None
     if source == "telegram" and not images:
-        source_data = {"photos_pending": True}
+        source_data = {**(source_data or {}), "photos_pending": True}
+    if not vin and isinstance(source_data, dict):
+        masked = source_data.get("vin_masked")
+        if isinstance(masked, str) and masked.strip():
+            vin = masked.strip().upper()
 
     out = ListingOut(
         id=listing.id,

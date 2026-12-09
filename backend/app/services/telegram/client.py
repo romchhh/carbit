@@ -18,7 +18,14 @@ from app.services.telegram.media_urls import (
 
 logger = logging.getLogger(__name__)
 
-SOURCE_LABELS = {"auto_ria": "AUTO.RIA", "olx": "OLX", "telegram": "Telegram", "imperiya": "Імперія Авто"}
+SOURCE_LABELS = {
+    "auto_ria": "AUTO.RIA",
+    "olx": "OLX",
+    "telegram": "Telegram",
+    "imperiya": "Імперія Авто",
+    "copart": "Copart",
+    "iaai": "IAAI",
+}
 
 
 def _published_caption_line(listing: dict) -> str | None:
@@ -292,9 +299,13 @@ class TelegramClient:
         listing_id: str | None = None,
         alert_line: str | None = None,
         alert_emoji: str = "📉",
+        primary_button_text: str | None = None,
+        primary_url: str | None = None,
+        secondary_source_label: str | None = None,
     ) -> dict | None:
         source = listing.get("source", "")
         source_label = listing.get("source_label") or SOURCE_LABELS.get(source, source)
+        is_auction = source in {"copart", "iaai"}
         if listing.get("display_price"):
             price_line = str(listing["display_price"])
         else:
@@ -375,16 +386,38 @@ class TelegramClient:
             else f"{settings.FRONTEND_URL.rstrip('/')}/app/search"
         )
 
-        view_url = telegram_button_url(app_listing_url) or telegram_button_url(listing.get("url")) or telegram_button_url(settings.FRONTEND_URL)
+        auction_lot_url = telegram_button_url(primary_url or (listing.get("url") if is_auction else None))
+        view_url = (
+            auction_lot_url
+            if (primary_url or is_auction)
+            else (
+                telegram_button_url(app_listing_url)
+                or telegram_button_url(listing.get("url"))
+                or telegram_button_url(settings.FRONTEND_URL)
+            )
+        )
+        if not view_url:
+            view_url = (
+                telegram_button_url(app_listing_url)
+                or telegram_button_url(listing.get("url"))
+                or telegram_button_url(settings.FRONTEND_URL)
+            )
         source_url = telegram_button_url(listing.get("url")) or view_url
         filters_button_url = telegram_button_url(filters_url)
         keyboard: list[list[dict[str, str]]] = []
+        primary_text = primary_button_text or (
+            "🔗 Відкрити торги" if is_auction else "🌐 Переглянути"
+        )
         if view_url:
-            keyboard.append([{"text": "🌐 Переглянути", "url": view_url}])
+            keyboard.append([{"text": primary_text, "url": view_url}])
         second: list[dict[str, str]] = []
         if filters_button_url:
             second.append({"text": "⚙️ Налаштувати фільтри", "url": filters_button_url})
-        if source_url:
+        if is_auction and listing_id:
+            carbit_url = telegram_button_url(app_listing_url)
+            if carbit_url:
+                second.append({"text": secondary_source_label or "У Carbit", "url": carbit_url})
+        elif source_url and not is_auction:
             second.append({"text": "🔗 Джерело", "url": source_url})
         if second:
             keyboard.append(second)

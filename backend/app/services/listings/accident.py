@@ -181,7 +181,21 @@ def _text_had_from_haystack(haystack: str) -> bool | None:
 
 def extract_listing_accident_had(item: ListingOut) -> bool | None:
     """True — був у ДТП, False — явно не був, None — невідомо."""
+    source = (item.source or "").strip().lower()
     sd = item.source_data if isinstance(item.source_data, dict) else {}
+
+    # Copart / IAAI: наявність primary damage = salvage / пошкодження.
+    if source in {"copart", "iaai"} or sd.get("auction") in {"copart", "iaai"}:
+        damage = str(
+            sd.get("damage")
+            or sd.get("primary_damage")
+            or item.description
+            or ""
+        ).strip().lower()
+        if damage and damage not in {"normal", "normal wear & tear", "none", "-"}:
+            if "normal wear" in damage or damage == "clear":
+                return False
+            return True
 
     flags_had = _condition_flags_had(sd)
     if flags_had is not None:

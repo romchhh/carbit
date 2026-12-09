@@ -10,7 +10,6 @@ from app.core.database import AsyncSessionLocal
 from app.schemas.schemas import ListingOut, PaginatedListings, SearchFilters
 from app.services.auto_ria.client import AutoRiaError
 from app.services.auto_ria.mapper import sort_listings
-from app.services.auto_ria.service import search_auto_ria
 from app.services.car_market.service import fetch_car_market_pool, search_car_market
 from app.services.auto_ria_beta.service import fetch_auto_ria_beta_pool, search_auto_ria_beta
 from app.services.auto_ria_beta.constants import PAGE_SIZE as AUTO_RIA_BETA_PAGE_SIZE
@@ -179,8 +178,12 @@ def normalize_sources(sources: list[str] | None) -> list[str]:
 
 def sources_for_filters(filters: SearchFilters) -> list[str]:
     """uDrive — лише нові; OLX для «Нові» не смикаємо (рідкі оголошення, часті таймаути)."""
-    sources = normalize_sources(filters.sources)
     category = (filters.category or "all").strip().lower()
+    if category == "usa":
+        from app.services.auctions.monitor import auction_monitor_sources
+
+        return auction_monitor_sources(filters)
+    sources = normalize_sources(filters.sources)
     if category in {"used", "import"}:
         return [source for source in sources if source != "udrive"]
     if category == "new":
@@ -524,7 +527,7 @@ async def _search_single_source(
     cache_ttl_seconds: int = 120,
     db=None,
     keyword_refresh: bool = False,
-    olx_enrich_details: bool = True,
+    olx_enrich_details: bool = False,
     telegram_found_after: datetime | None = None,
 ) -> PaginatedListings:
     if source == "telegram":
@@ -606,7 +609,8 @@ async def _search_single_source(
             use_cache=use_cache,
             cache_ttl_seconds=cache_ttl_seconds,
         )
-    if source == "auto_ria_beta":
+    if source in {"auto_ria", "auto_ria_beta"}:
+        # Live/preview: HTML auto.ria.com (як pool), без developers.ria.com quota.
         return await search_auto_ria_beta(
             filters,
             page=page,
@@ -615,14 +619,8 @@ async def _search_single_source(
             use_cache=use_cache,
             cache_ttl_seconds=cache_ttl_seconds,
         )
-    return await search_auto_ria(
-        filters,
-        page=page,
-        per_page=per_page,
-        sort_by=sort_by,
-        use_cache=use_cache,
-        cache_ttl_seconds=cache_ttl_seconds,
-    )
+    # Невідоме джерело — порожня видача (не палимо paid AUTO.RIA).
+    return _empty_page(page, per_page)
 
 
 async def _fetch_source_pool(
@@ -635,7 +633,7 @@ async def _fetch_source_pool(
     cache_ttl_seconds: int = 120,
     db=None,
     keyword_refresh: bool = False,
-    olx_enrich_details: bool = True,
+    olx_enrich_details: bool = False,
     telegram_found_after: datetime | None = None,
 ) -> PaginatedListings:
     """Тягне пул оголошень з джерела (кілька сторінок AUTO.RIA за потреби)."""
@@ -1008,7 +1006,7 @@ async def search_listings_outcome(
     cache_ttl_seconds: int = 120,
     db=None,
     keyword_refresh: bool = False,
-    olx_enrich_details: bool = True,
+    olx_enrich_details: bool = False,
     telegram_found_after: datetime | None = None,
 ) -> SearchListingsOutcome:
     from app.services.search.brand_model_keywords import normalize_search_filters
@@ -1942,7 +1940,7 @@ async def build_live_search_pool(
     sort_by: str,
     max_ids: int = SOURCE_POOL_CAP,
     keyword_refresh: bool = False,
-    olx_enrich_details: bool = True,
+    olx_enrich_details: bool = False,
     db=None,
 ) -> tuple[list[dict], int, int, list[SourceSearchStatus]]:
     """Build a slot-based live search pool.

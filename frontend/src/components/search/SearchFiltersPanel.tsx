@@ -2,6 +2,7 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { AdvancedSearchPanel } from "@/components/search/AdvancedSearchPanel";
+import { AuctionSearchFilters } from "@/components/search/AuctionSearchFilters";
 import { UpgradeOffer } from "@/components/billing/UpgradeOffer";
 import { FilterOptionsPopover } from "@/components/search/FilterOptionsPopover";
 import { FilterRangePopover } from "@/components/search/FilterRangePopover";
@@ -28,10 +29,12 @@ import {
 import { UKRAINE_REGIONS } from "@/lib/search-data/regions";
 import {
   CATEGORY_OPTIONS,
+  DEFAULT_AUCTION_SOURCES,
   DEFAULT_PRICE_BY_CURRENCY,
   PRICE_CURRENCY_OPTIONS,
   VEHICLE_TYPE_OPTIONS,
   formatPriceInput,
+  isUsaAuctionCategory,
   normalizePriceRange,
   normalizeYearRange,
   type SearchFilterState,
@@ -129,8 +132,27 @@ export function SearchFiltersPanel({
   };
 
   const update = (patch: Partial<SearchFilterState>) => {
-    applyFilters({ ...syncSearchFilterArrays(filters), ...patch });
+    const nextPatch = { ...patch };
+    if (patch.category === "usa") {
+      nextPatch.auctionSources = filters.auctionSources?.length
+        ? filters.auctionSources
+        : [...DEFAULT_AUCTION_SOURCES];
+      nextPatch.currency = "USD";
+      // Не тягнути UA грн-діапазон у ACV/$ фільтри аукціонів.
+      if (filters.currency !== "USD") {
+        nextPatch.priceFrom = "";
+        nextPatch.priceTo = "";
+      }
+      nextPatch.auctionBidFrom = filters.auctionBidFrom || "";
+      nextPatch.auctionBidTo = filters.auctionBidTo || "";
+      if (typeof filters.notifyBiddingStart !== "boolean") {
+        nextPatch.notifyBiddingStart = true;
+      }
+    }
+    applyFilters({ ...syncSearchFilterArrays(filters), ...nextPatch });
   };
+
+  const usaMode = isUsaAuctionCategory(filters.category);
 
   const scrollToSearch = () => {
     window.requestAnimationFrame(() => {
@@ -222,53 +244,44 @@ export function SearchFiltersPanel({
           >
         <div
           className={cn(
-            "rounded-[1.35rem] border border-border/80 bg-white shadow-[0_8px_30px_-12px_rgba(10,12,14,0.18)] ring-1 ring-black/[0.04] transition-shadow duration-300",
+            "overflow-hidden rounded-[1.5rem] border border-border/70 bg-white shadow-[0_12px_40px_-18px_rgba(10,12,14,0.22)] ring-1 ring-black/[0.03] transition-shadow duration-300",
             variant === "sidebar" &&
-              "lg:rounded-2xl lg:rounded-b-none lg:shadow-[0_4px_20px_-10px_rgba(10,12,14,0.15)]",
+              "lg:rounded-2xl lg:rounded-b-none lg:shadow-[0_6px_24px_-14px_rgba(10,12,14,0.16)]",
             inModal && "rounded-2xl shadow-none ring-0",
           )}
         >
           <div
             className={cn(
-              "overflow-hidden rounded-t-[1.35rem] border-b border-border/60 bg-surface/70 px-3 py-3.5 sm:px-5",
-              sidebar && "lg:rounded-t-2xl lg:px-3 lg:py-2.5",
+              "border-b border-border/50 bg-gradient-to-b from-surface/90 to-white px-3 py-3.5 sm:px-5",
+              sidebar && "lg:px-3 lg:py-3",
             )}
           >
-            <div className={cn("mb-3 flex items-start justify-between gap-2", sidebar && "lg:mb-2")}>
-              <div className="min-w-0 pt-0.5">
-                <p className={cn("font-semibold text-ink", sidebar ? "text-[12px]" : "text-[13px]")}>
-                  Категорія
-                </p>
-                {VOICE_SEARCH_UI_ENABLED && (
-                  <p
-                    className={cn(
-                      "mt-0.5 hidden text-[11px] text-muted sm:block",
-                      sidebar && "lg:hidden",
-                    )}
-                  >
-                    {voiceSearchCabinetOnly
-                      ? "Голосовий пошук — у кабінеті після входу"
-                      : "Або скажіть голосом — AI заповнить фільтри"}
-                  </p>
+            <div className={cn("mb-2.5 flex items-center justify-between gap-2", sidebar && "lg:mb-2")}>
+              <p
+                className={cn(
+                  "font-semibold tracking-[-0.01em] text-ink",
+                  sidebar ? "text-[12px]" : "text-[13px]",
                 )}
-              </div>
+              >
+                Категорія
+              </p>
               {VOICE_SEARCH_UI_ENABLED && (
                 <VoiceSearchTrigger onClick={handleVoiceClick} compact={compactFilters} />
               )}
             </div>
             <div
               className={cn(
-                "overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+                "overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
                 sidebar && "lg:overflow-visible",
               )}
             >
               <div
                 className={cn(
-                  "flex min-w-max gap-2",
-                  sidebar && "lg:min-w-0 lg:flex-wrap lg:gap-1.5",
+                  "inline-flex min-w-max gap-0.5 rounded-2xl bg-surface/90 p-1 ring-1 ring-border/60",
+                  sidebar && "lg:flex lg:min-w-0 lg:w-full lg:flex-wrap lg:gap-1",
                 )}
               >
-                {CATEGORY_OPTIONS.map(({ value, label }) => {
+                {CATEGORY_OPTIONS.map(({ value, label, hint }) => {
                   const active = filters.category === value;
                   return (
                     <button
@@ -276,15 +289,16 @@ export function SearchFiltersPanel({
                       type="button"
                       onClick={() => update({ category: value })}
                       className={cn(
-                        "rounded-full border font-medium whitespace-nowrap transition-colors",
+                        "inline-flex items-center gap-1 rounded-xl font-semibold whitespace-nowrap transition-[background-color,color,box-shadow]",
                         sidebar
-                          ? "px-2.5 py-1.5 text-[12px] lg:px-2 lg:py-1 lg:text-[11px]"
-                          : "px-4 py-2 text-[14px]",
+                          ? "px-2.5 py-1.5 text-[12px] lg:px-2 lg:py-1.5 lg:text-[11px]"
+                          : "px-3.5 py-2 text-[13px] sm:px-4",
                         active
-                          ? "border-ink bg-ink text-white shadow-sm"
-                          : "border-border bg-white text-ink hover:border-emerald/40",
+                          ? "bg-ink text-white shadow-sm"
+                          : "bg-transparent text-muted hover:bg-white hover:text-ink",
                       )}
                     >
+                      {hint ? <span aria-hidden>{hint}</span> : null}
                       {label}
                     </button>
                   );
@@ -295,8 +309,10 @@ export function SearchFiltersPanel({
 
           <div
             className={cn(
-              "relative z-20 space-y-2 bg-surface/40 px-3 py-3.5 sm:px-5 sm:py-5",
-              sidebar && "lg:space-y-1.5 lg:px-3 lg:py-2.5",
+              "relative z-20 space-y-2.5 bg-white px-3 py-4 sm:px-5 sm:py-5",
+              sidebar && "lg:space-y-2 lg:px-3 lg:py-3",
+              usaMode && "rounded-b-[1.5rem]",
+              usaMode && sidebar && "lg:rounded-b-none",
             )}
           >
             {voiceHint && (
@@ -308,159 +324,193 @@ export function SearchFiltersPanel({
               </div>
             )}
 
-            <FilterOptionsPopover
-              label="Тип транспорту"
-              value={filters.vehicleType}
-              options={[...VEHICLE_TYPE_OPTIONS]}
-              onChange={vehicleType => update({ vehicleType })}
-              compact={compactFilters}
-            />
-
-            <div
-              className={cn(
-                "grid grid-cols-1 gap-2 sm:grid-cols-2",
-                sidebar && "lg:grid-cols-1 lg:gap-1.5",
-              )}
-            >
-              <FilterOptionsPopover
-                label="Марка"
-                value={syncedFilters.brand}
-                options={BRANDS}
-                onChange={brand =>
-                  applyFilters({
-                    ...syncedFilters,
-                    brand,
-                    model: "",
-                    brands: brand ? [brand] : [],
-                    models: [],
-                  })
-                }
-                searchable
-                emptyLabel="Будь-яка марка"
-                getOptionIcon={getBrandIconUrl}
-                filterOptionsFn={(opts, q) => filterBrandOptions(opts, q)}
-                resolveQueryFn={q => resolveBrandQuery(q, BRANDS)}
+            {usaMode ? (
+              <AuctionSearchFilters
+                filters={filters}
+                onChange={update}
                 compact={compactFilters}
+                sidebar={sidebar}
               />
-              <FilterOptionsPopover
-                label="Модель"
-                value={syncedFilters.model}
-                options={syncedFilters.brand ? getModelsForBrand(syncedFilters.brand) : []}
-                onChange={model =>
-                  applyFilters({
-                    ...syncedFilters,
-                    model,
-                    models: model ? [model] : [],
-                  })
-                }
-                searchable
-                emptyLabel="Будь-яка модель"
-                disabled={!syncedFilters.brand}
-                filterOptionsFn={(opts, q) =>
-                  filterModelOptions(syncedFilters.brand, opts, q)
-                }
-                resolveQueryFn={q =>
-                  resolveModelQuery(syncedFilters.brand, q, getModelsForBrand(syncedFilters.brand))
-                }
-                compact={compactFilters}
-              />
-            </div>
+            ) : (
+              <>
+                <FilterOptionsPopover
+                  label="Тип транспорту"
+                  value={filters.vehicleType}
+                  options={[...VEHICLE_TYPE_OPTIONS]}
+                  onChange={vehicleType => update({ vehicleType })}
+                  compact={compactFilters}
+                />
 
-            <div
-              className={cn(
-                "grid grid-cols-1 gap-2 sm:grid-cols-2",
-                sidebar && "lg:grid-cols-1 lg:gap-1.5",
-              )}
-            >
-              <FilterYearRangePopover
-                from={filters.yearFrom}
-                to={filters.yearTo}
-                onChange={(yearFrom, yearTo) => update({ yearFrom, yearTo })}
-                compact={compactFilters}
-              />
-              <FilterRangePopover
-                label="Ціна"
-                from={filters.priceFrom}
-                to={filters.priceTo}
-                onChange={(priceFrom, priceTo) => update({ priceFrom, priceTo })}
-                format={formatPriceInput}
-                normalize={normalizePriceRange}
-                placeholderFrom={priceFromPlaceholder}
-                placeholderTo={priceToPlaceholder}
-                suffix={
-                  filters.currency === "USD" ? "$" : filters.currency === "EUR" ? "€" : "грн"
-                }
-                currency={filters.currency}
-                currencyOptions={PRICE_CURRENCY_OPTIONS.map(option => ({
-                  value: option.value,
-                  label: option.label,
-                }))}
-                onCurrencyChange={value => {
-                  const next = resolveDisplayCurrency(value) as DisplayCurrency;
-                  update({
-                    currency: next,
-                    priceFrom: "",
-                    priceTo: "",
-                  });
-                }}
-                compact={compactFilters}
-              />
-            </div>
+                <div
+                  className={cn(
+                    "grid grid-cols-1 gap-2 sm:grid-cols-2",
+                    sidebar && "lg:grid-cols-1 lg:gap-1.5",
+                  )}
+                >
+                  <FilterOptionsPopover
+                    label="Марка"
+                    value={syncedFilters.brand}
+                    options={BRANDS}
+                    onChange={brand =>
+                      applyFilters({
+                        ...syncedFilters,
+                        brand,
+                        model: "",
+                        brands: brand ? [brand] : [],
+                        models: [],
+                      })
+                    }
+                    searchable
+                    emptyLabel="Будь-яка марка"
+                    getOptionIcon={getBrandIconUrl}
+                    filterOptionsFn={(opts, q) => filterBrandOptions(opts, q)}
+                    resolveQueryFn={q => resolveBrandQuery(q, BRANDS)}
+                    compact={compactFilters}
+                  />
+                  <FilterOptionsPopover
+                    label="Модель"
+                    value={syncedFilters.model}
+                    options={syncedFilters.brand ? getModelsForBrand(syncedFilters.brand) : []}
+                    onChange={model =>
+                      applyFilters({
+                        ...syncedFilters,
+                        model,
+                        models: model ? [model] : [],
+                      })
+                    }
+                    searchable
+                    emptyLabel="Будь-яка модель"
+                    disabled={!syncedFilters.brand}
+                    filterOptionsFn={(opts, q) =>
+                      filterModelOptions(syncedFilters.brand, opts, q)
+                    }
+                    resolveQueryFn={q =>
+                      resolveModelQuery(syncedFilters.brand, q, getModelsForBrand(syncedFilters.brand))
+                    }
+                    compact={compactFilters}
+                  />
+                </div>
 
-            <FilterOptionsPopover
-              label="Регіон"
-              value={syncedFilters.region === "Вся Україна" ? "" : syncedFilters.region}
-              options={[...UKRAINE_REGIONS.filter(r => r !== "Вся Україна")]}
-              onChange={region =>
-                applyFilters({
-                  ...syncedFilters,
-                  region: region || "Вся Україна",
-                  regions: region ? [region] : [],
-                })
-              }
-              searchable
-              emptyLabel="Вся Україна"
-              compact={compactFilters}
-            />
+                <div
+                  className={cn(
+                    "grid grid-cols-1 gap-2 sm:grid-cols-2",
+                    sidebar && "lg:grid-cols-1 lg:gap-1.5",
+                  )}
+                >
+                  <FilterYearRangePopover
+                    from={filters.yearFrom}
+                    to={filters.yearTo}
+                    onChange={(yearFrom, yearTo) => update({ yearFrom, yearTo })}
+                    compact={compactFilters}
+                  />
+                  <FilterRangePopover
+                    label="Ціна"
+                    from={filters.priceFrom}
+                    to={filters.priceTo}
+                    onChange={(priceFrom, priceTo) => update({ priceFrom, priceTo })}
+                    format={formatPriceInput}
+                    normalize={normalizePriceRange}
+                    placeholderFrom={priceFromPlaceholder}
+                    placeholderTo={priceToPlaceholder}
+                    suffix={
+                      filters.currency === "USD" ? "$" : filters.currency === "EUR" ? "€" : "грн"
+                    }
+                    currency={filters.currency}
+                    currencyOptions={PRICE_CURRENCY_OPTIONS.map(option => ({
+                      value: option.value,
+                      label: option.label,
+                    }))}
+                    onCurrencyChange={value => {
+                      const next = resolveDisplayCurrency(value) as DisplayCurrency;
+                      update({
+                        currency: next,
+                        priceFrom: "",
+                        priceTo: "",
+                      });
+                    }}
+                    compact={compactFilters}
+                  />
+                </div>
 
-          </div>
-
-          <div
-            className={cn(
-              "relative z-10 space-y-2 overflow-hidden rounded-b-[1.35rem] border-t border-border/60 bg-white px-3 py-3.5 sm:px-5",
-              sidebar && "lg:rounded-b-none lg:px-3 lg:py-2.5",
+                <FilterOptionsPopover
+                  label="Регіон"
+                  value={syncedFilters.region === "Вся Україна" ? "" : syncedFilters.region}
+                  options={[...UKRAINE_REGIONS.filter(r => r !== "Вся Україна")]}
+                  onChange={region =>
+                    applyFilters({
+                      ...syncedFilters,
+                      region: region || "Вся Україна",
+                      regions: region ? [region] : [],
+                    })
+                  }
+                  searchable
+                  emptyLabel="Вся Україна"
+                  compact={compactFilters}
+                />
+              </>
             )}
-          >
-            <button
-              type="button"
-              onClick={() => setAdvanced(v => !v)}
+
+          </div>
+
+          {!usaMode && (
+            <div
               className={cn(
-                "w-full rounded-full border border-border bg-surface font-semibold text-ink transition-colors hover:border-ink/20 hover:bg-surface/80",
-                sidebar ? "py-2.5 text-[13px]" : "py-3.5 text-[16px]",
+                "border-t border-border/40 px-3 py-2.5 sm:px-5",
+                sidebar && "lg:px-3 lg:py-2",
               )}
             >
-              {advanced ? "Сховати розширений пошук" : "Розширений пошук"}
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setAdvanced(v => !v)}
+                className={cn(
+                  "inline-flex w-full items-center justify-between gap-2 rounded-xl px-1 py-2 font-semibold text-ink transition-colors hover:text-emerald-dark",
+                  sidebar ? "text-[13px]" : "text-[14px]",
+                )}
+              >
+                <span>{advanced ? "Сховати розширений пошук" : "Розширений пошук"}</span>
+                <svg
+                  width="12"
+                  height="12"
+                  viewBox="0 0 12 12"
+                  fill="none"
+                  className={cn(
+                    "shrink-0 text-muted transition-transform duration-200",
+                    advanced && "rotate-180",
+                  )}
+                  aria-hidden
+                >
+                  <path
+                    d="M2.5 4.25L6 7.75l3.5-3.5"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </button>
+            </div>
+          )}
         </div>
 
-        {advanced && (
-          <AdvancedSearchPanel
-            filters={filters}
-            onChange={onChange}
-            onReset={onReset}
-            freshness={freshness}
-            onFreshnessChange={onFreshnessChange}
-          />
+        {!usaMode && advanced && (
+          <div className="mt-2">
+            <AdvancedSearchPanel
+              filters={filters}
+              onChange={onChange}
+              onReset={onReset}
+              freshness={freshness}
+              onFreshnessChange={onFreshnessChange}
+            />
+          </div>
         )}
           </div>
 
         <div
           ref={searchActionsRef}
           className={cn(
-            "mt-4 scroll-mt-28 space-y-3 rounded-[1.35rem] border border-border/80 bg-white px-3 py-3.5 shadow-[0_8px_30px_-12px_rgba(10,12,14,0.18)] ring-1 ring-black/[0.04] sm:scroll-mt-8 sm:px-5 lg:scroll-mt-6",
+            "mt-3 scroll-mt-28 space-y-3 rounded-[1.5rem] border border-border/70 bg-white px-3 py-3.5 shadow-[0_12px_40px_-18px_rgba(10,12,14,0.18)] ring-1 ring-black/[0.03] sm:mt-3.5 sm:scroll-mt-8 sm:px-5 lg:scroll-mt-6",
             sidebar &&
-              "lg:mt-0 lg:shrink-0 lg:space-y-2.5 lg:rounded-b-2xl lg:border lg:border-t-0 lg:border-border/80 lg:bg-gradient-to-b lg:from-white lg:to-emerald/[0.06] lg:px-3 lg:py-3 lg:shadow-[0_4px_20px_-10px_rgba(10,12,14,0.15)] lg:ring-1 lg:ring-black/[0.04]",
+              "lg:mt-0 lg:shrink-0 lg:space-y-2.5 lg:rounded-b-2xl lg:border lg:border-t-0 lg:border-border/70 lg:bg-gradient-to-b lg:from-white lg:via-white lg:to-emerald/[0.05] lg:px-3 lg:py-3 lg:shadow-none lg:ring-0",
             inModal && "mt-3 rounded-2xl shadow-none ring-0",
           )}
         >
@@ -472,7 +522,7 @@ export function SearchFiltersPanel({
           ) : searchError ? (
             <div
               role="alert"
-              className="rounded-xl border border-border/80 bg-surface/70 px-3.5 py-3 text-[13px] leading-relaxed text-muted"
+              className="rounded-xl border border-border/70 bg-surface/60 px-3.5 py-3 text-[13px] leading-relaxed text-muted"
             >
               <span className="font-medium text-ink/80">{searchError}</span>
             </div>
@@ -483,20 +533,26 @@ export function SearchFiltersPanel({
             onClick={() => onSearch()}
             disabled={searching}
             className={cn(
-              "relative w-full overflow-hidden rounded-full bg-emerald font-semibold text-white shadow-md shadow-emerald/25 transition-all duration-300 hover:bg-emerald-dark disabled:cursor-wait",
-              sidebar ? "py-2.5 text-[14px]" : "py-3.5 text-[16px]",
-              searching && "animate-pulse shadow-[0_0_0_4px_rgba(16,185,129,0.25)]",
+              "relative w-full overflow-hidden rounded-2xl bg-emerald font-semibold text-white shadow-[0_10px_24px_-12px_rgba(16,185,129,0.65)] transition-[transform,background-color,box-shadow] duration-200 hover:bg-emerald-dark active:scale-[0.99] disabled:cursor-wait",
+              sidebar ? "py-3 text-[14px]" : "py-3.5 text-[15px] sm:text-[16px]",
+              searching && "animate-pulse",
             )}
           >
             <span className={cn("inline-flex items-center justify-center gap-2", searching && "opacity-90")}>
               {searching && (
                 <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
               )}
-              {searching ? searchingButtonLabel : searchButtonLabel}
+              {searching
+                ? usaMode
+                  ? "На аукціонах…"
+                  : searchingButtonLabel
+                : usaMode
+                  ? "Шукати на аукціонах"
+                  : searchButtonLabel}
             </span>
           </button>
 
-          {monitorSlot ? (
+          {!usaMode && monitorSlot ? (
             <div className="space-y-2">
               {monitorSlot}
               {saveSuccess && !monitorConnected && (
@@ -509,7 +565,13 @@ export function SearchFiltersPanel({
             </div>
           ) : null}
 
-          {onSave && !monitorSlot && (
+          {usaMode ? (
+            <p className="text-[12px] leading-snug text-muted">
+              Моніторинг аукціонів США зʼявиться пізніше — зараз лише live-пошук лотів.
+            </p>
+          ) : null}
+
+          {onSave && !monitorSlot && !usaMode && (
             <SaveSearchCTA
               onSave={onSave}
               saving={saving}

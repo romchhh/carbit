@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.core.timezone import as_kyiv, now_kyiv
 
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.models.models import Listing, Source
 from app.schemas.schemas import ListingOut
@@ -42,10 +43,37 @@ def _parse_source(value: str) -> Source:
 
 
 def _external_id(listing_id: str) -> str:
-    for prefix in ("auto_ria_", "olx_", "telegram_", "imperiya_", "udrive_"):
+    for prefix in (
+        "auto_ria_",
+        "olx_",
+        "telegram_",
+        "imperiya_",
+        "udrive_",
+        "copart_",
+        "iaai_",
+        "car_market_",
+        "lubeavto_",
+        "reono_",
+    ):
         if listing_id.startswith(prefix):
             return listing_id.removeprefix(prefix)
     return listing_id
+
+
+def _merge_source_data(
+    existing: dict | None,
+    incoming: dict | None,
+) -> dict | None:
+    base = dict(existing or {}) if isinstance(existing, dict) else {}
+    patch = dict(incoming or {}) if isinstance(incoming, dict) else {}
+    if not base and not patch:
+        return None
+    merged = {**base}
+    for key, value in patch.items():
+        if value in (None, "", [], {}):
+            continue
+        merged[key] = value
+    return merged or None
 
 
 def _append_price_history(listing: Listing, new_price: int, currency: str) -> list:
@@ -92,6 +120,13 @@ async def upsert_listing(db: AsyncSession, data: ListingOut) -> Listing:
         history = list(data.price_history or [])
         keep_found_at = data.found_at or now_kyiv()
 
+    incoming_sd = data.source_data if isinstance(data.source_data, dict) else None
+    # Маскований VIN аукціону не проходить is_valid_vin — лишаємо в source_data.
+    if not vin and data.vin and isinstance(incoming_sd, dict):
+        incoming_sd = {**incoming_sd, "vin_masked": str(data.vin).strip().upper()}
+    elif not vin and data.vin:
+        incoming_sd = {"vin_masked": str(data.vin).strip().upper()}
+
     payload = {
         "external_id": _external_id(data.id),
         "source": _parse_source(data.source),
@@ -108,6 +143,10 @@ async def upsert_listing(db: AsyncSession, data: ListingOut) -> Listing:
         "description": data.description,
         "images": data.images or [],
         "url": data.url,
+        "source_data": _merge_source_data(
+            listing.source_data if listing else None,
+            incoming_sd,
+        ),
         "seller_name": data.seller_name,
         "seller_phone": data.seller_phone,
         "seller_telegram": data.seller_telegram,
@@ -118,9 +157,14 @@ async def upsert_listing(db: AsyncSession, data: ListingOut) -> Listing:
         "is_duplicate": is_duplicate,
         "duplicate_of": duplicate_of,
         "published_at": (
-            _merge_published_at(
-                listing.published_at if listing else None,
-                data.published_at,
+            # Аукціони: published_at з mapper = час discover; не бампати на кожному циклі.
+            (
+                listing.published_at
+                if listing and (data.source or "").lower() in {"copart", "iaai"}
+                else _merge_published_at(
+                    listing.published_at if listing else None,
+                    data.published_at,
+                )
             )
             # DB NOT NULL: без реальної дати тримаємо found_at (не scrape-now від mapper).
             or keep_found_at
@@ -136,8 +180,18 @@ async def upsert_listing(db: AsyncSession, data: ListingOut) -> Listing:
         # Не затираємо вже завантажені lazy-фото порожнім масивом з повторного ingest
         if listing.images and not (data.images or []):
             payload["images"] = listing.images
+        # Аукціон: не стискати повну галерею однією thumb з search API.
+        elif (
+            (data.source or "").lower() in {"copart", "iaai"}
+            and listing.images
+            and data.images
+            and len(listing.images) > len(data.images)
+        ):
+            payload["images"] = listing.images
         for key, value in payload.items():
             setattr(listing, key, value)
+        if "source_data" in payload:
+            flag_modified(listing, "source_data")
     else:
         listing = Listing(id=data.id, **payload)
         db.add(listing)

@@ -7,14 +7,15 @@ import { ListingFavoriteButton } from "@/components/listings/ListingFavoriteButt
 import { ListingPhoto } from "@/components/listings/ListingPhoto";
 import { ListingPlateOverlay } from "@/components/listings/ListingPlateOverlay";
 import { Badge } from "@/components/ui/Badge";
-import { IconArrowLeft, IconArrowRight, IconEye } from "@/components/icons";
+import { IconArrowLeft, IconArrowRight, IconEye, IconLocation } from "@/components/icons";
 import { useListingFavorites } from "@/hooks/useListingFavorite";
 import { useListingViewed } from "@/hooks/useListingViewed";
 import { saveRecentListing } from "@/lib/recent-listings";
 import { SourceBadge } from "@/components/listings/SourceBadge";
 import { SourceLinks } from "@/components/listings/SourceLinks";
 import { PublishedTimeBadge } from "@/components/listings/PublishedTimeBadge";
-import { cn, formatMileage, publishedAgoLabel } from "@/lib/utils";
+import { ListingSpecChips } from "@/components/listings/ListingSpecChips";
+import { cn, publishedAgoLabel } from "@/lib/utils";
 import { formatListingPrice, resolveDisplayCurrency } from "@/lib/display-currency";
 import { useAuth } from "@/contexts/AuthProvider";
 import type { Listing } from "@/types/api";
@@ -66,7 +67,6 @@ function CarouselListingCard({
   const [photoIndex, setPhotoIndex] = useState(0);
   const safeIndex = photoCount > 0 ? ((photoIndex % photoCount) + photoCount) % photoCount : 0;
   const city = listing.region.split(",")[0]?.trim() || listing.region;
-  const fuel = listing.fuel.split(",")[0]?.trim();
   const plateLabel = listing.plate?.trim() || "";
 
   useEffect(() => {
@@ -138,19 +138,19 @@ function CarouselListingCard({
             listing.source_data,
           )}
         </p>
-        <p className="mt-1.5 text-[12px] leading-snug text-muted">
-          {[
-            listing.year > 0 ? String(listing.year) : null,
-            listing.mileage > 0 ? formatMileage(listing.mileage) : null,
-            listing.transmission || null,
-            fuel || null,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
+        <ListingSpecChips listing={listing} className="mt-2" />
         <div className="mt-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <span className="block truncate text-[12px] text-muted">{city}</span>
+            <span className="flex items-center gap-1 truncate text-[12px] text-muted">
+              {city ? (
+                <>
+                  <IconLocation size={12} className="shrink-0" aria-hidden />
+                  <span className="truncate">{city}</span>
+                </>
+              ) : (
+                "—"
+              )}
+            </span>
             {publishedAgoLabel(listing.published_at) && (
               <span className="mt-0.5 block truncate text-[11px] text-muted/80">
                 {publishedAgoLabel(listing.published_at)}

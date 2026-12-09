@@ -9,7 +9,9 @@ export type ListingSourceKey =
   | "lubeavto"
   | "reono"
   | "udrive"
-  | "telegram";
+  | "telegram"
+  | "copart"
+  | "iaai";
 
 /** Ключі API / listing.source з іконкою */
 const SOURCE_ICON_KEYS: Record<
@@ -22,6 +24,8 @@ const SOURCE_ICON_KEYS: Record<
   imperiya: SOURCE_LOGOS.imperiya,
   udrive: SOURCE_LOGOS.udrive,
   telegram: SOURCE_LOGOS.telegram,
+  copart: SOURCE_LOGOS.copart,
+  iaai: SOURCE_LOGOS.iaai,
 };
 
 /** Підписи з фільтра SearchFilterState.sources */
@@ -36,6 +40,8 @@ const SOURCE_FILTER_LABEL_TO_KEY: Record<string, ListingSourceKey> = {
   REONO: "reono",
   uDrive: "udrive",
   Telegram: "telegram",
+  Copart: "copart",
+  IAAI: "iaai",
 };
 
 export function listingSourceLabel(source: string): string {
@@ -48,6 +54,8 @@ export function listingSourceLabel(source: string): string {
   if (source === "reono") return "REONO";
   if (source === "udrive") return "uDrive";
   if (source === "telegram") return "Telegram";
+  if (source === "copart") return "Copart";
+  if (source === "iaai") return "IAAI";
   return source.toUpperCase();
 }
 
@@ -77,10 +85,11 @@ export function listingIsNewCar(listing: {
   return mileage <= NEW_CAR_MILEAGE_MAX_KM;
 }
 
+type SourceIconKey = keyof typeof SOURCE_ICON_KEYS;
+
 export function listingSourceIcon(source: string): string | null {
-  const key = source as ListingSourceKey;
-  if (key in SOURCE_ICON_KEYS) {
-    return SOURCE_ICON_KEYS[key as Exclude<ListingSourceKey, "car_market" | "lubeavto" | "reono">];
+  if (source in SOURCE_ICON_KEYS) {
+    return SOURCE_ICON_KEYS[source as SourceIconKey];
   }
   return null;
 }
@@ -89,7 +98,7 @@ export function listingSourceIcon(source: string): string | null {
 export function sourceFilterIcon(sourceLabel: string): string | null {
   const key = SOURCE_FILTER_LABEL_TO_KEY[sourceLabel];
   if (!key || !(key in SOURCE_ICON_KEYS)) return null;
-  return SOURCE_ICON_KEYS[key as Exclude<ListingSourceKey, "car_market" | "lubeavto" | "reono">];
+  return SOURCE_ICON_KEYS[key as SourceIconKey];
 }
 
 export function listingSourceSiteName(source: string): string {
@@ -112,5 +121,7 @@ export function listingAttributionUrl(source: string, listingUrl?: string): stri
   if (source === "reono") return "https://reono.ua";
   if (source === "udrive") return "https://udrive.com.ua";
   if (source === "telegram") return "https://t.me";
+  if (source === "copart") return "https://www.copart.com";
+  if (source === "iaai") return "https://www.iaai.com";
   return "#";
 }

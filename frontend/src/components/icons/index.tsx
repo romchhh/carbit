@@ -148,6 +148,70 @@ export const IconClock = icon(
   </>
 );
 
+export const IconCalendar = icon(
+  <>
+    <rect x="3" y="5" width="18" height="16" rx="2" stroke="currentColor" strokeWidth="1.6"/>
+    <path d="M8 3v4M16 3v4M3 10h18" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+  </>
+);
+
+export const IconGauge = icon(
+  <>
+    <path
+      d="M12 20a8 8 0 1 1 8-8"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+    />
+    <path d="M12 12l4-3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+    <circle cx="12" cy="12" r="1.4" fill="currentColor"/>
+  </>
+);
+
+export const IconFuel = icon(
+  <>
+    <path
+      d="M4 20V7a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v13"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+    <path d="M4 20h10M8 10h4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+    <path
+      d="M14 8h2.5A2.5 2.5 0 0 1 19 10.5V16a2 2 0 1 0 4 0V9.5L19 6"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </>
+);
+
+export const IconEngine = icon(
+  <>
+    <path
+      d="M4 12h3l2-3h4l2 3h3v4h-2l-1.5 2h-7L8 16H6v-4Z"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+    <path d="M7 9V7h3M14 9V7h3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+  </>
+);
+
+export const IconAlert = icon(
+  <>
+    <path
+      d="M12 3.5 2.8 19.5h18.4L12 3.5Z"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinejoin="round"
+    />
+    <path d="M12 9v5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"/>
+    <circle cx="12" cy="16.5" r="1" fill="currentColor"/>
+  </>
+);
+
 export const IconLocation = icon(
   <>
     <path d="M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7Z" stroke="currentColor" strokeWidth="1.6"/>

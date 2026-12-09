@@ -66,6 +66,17 @@ export type BackendSearchFilters = {
   published_older_than_days?: number | null;
   published_from?: string | null;
   published_to?: string | null;
+  /** Аукціони США (category=usa) */
+  max_odometer_miles?: number | null;
+  keyword?: string | null;
+  damages?: string[] | null;
+  exclude_damages?: string[] | null;
+  acv_from?: number | null;
+  acv_to?: number | null;
+  bid_from?: number | null;
+  bid_to?: number | null;
+  auctions?: string[] | null;
+  notify_bidding_start?: boolean | null;
 };
 
 const SOURCE_TO_BACKEND: Record<string, string> = {
@@ -157,61 +168,87 @@ export function toBackendSearchFilters(filters: SearchFilterState): BackendSearc
     parseNumber(synced.yearFrom),
     parseNumber(synced.yearTo),
   );
+  const isUsa = synced.category === "usa";
+  const milesRaw = String(synced.maxOdometerMiles || "").replace(/\s/g, "");
+  const maxMiles = milesRaw ? Number.parseInt(milesRaw, 10) : null;
+  const auctionDamages = (synced.auctionDamages || []).map(String).filter(Boolean);
+  const auctionExclude = (synced.auctionExcludeDamages || []).map(String).filter(Boolean);
+  const auctions = (synced.auctionSources?.length
+    ? synced.auctionSources
+    : ["copart", "iaai"]) as string[];
 
-  return {
+  const base: BackendSearchFilters = {
     brand: brands[0] || null,
     model: models[0] || null,
     brands: brands.length ? brands : null,
     models: models.length ? models : null,
-    regions: regions.length ? regions : null,
+    regions: isUsa ? null : regions.length ? regions : null,
     year_from: yearFrom,
     year_to: yearTo,
     price_from: parseNumber(synced.priceFrom),
     price_to: parseNumber(synced.priceTo),
     currency: synced.currency || "USD",
-    mileage_from: mileageFrom,
-    mileage_to: mileageTo,
-    fuel: synced.fuels.length ? [...synced.fuels] : null,
-    transmission: synced.transmissions.length ? [...synced.transmissions] : null,
-    region: synced.region === "Вся Україна" ? null : synced.region || null,
-    sources: mapSources(synced.sources),
+    mileage_from: isUsa ? null : mileageFrom,
+    mileage_to: isUsa ? null : mileageTo,
+    fuel: isUsa ? null : synced.fuels.length ? [...synced.fuels] : null,
+    transmission: isUsa ? null : synced.transmissions.length ? [...synced.transmissions] : null,
+    region: isUsa ? null : synced.region === "Вся Україна" ? null : synced.region || null,
+    sources: isUsa ? null : mapSources(synced.sources),
     category: synced.category !== "all" ? synced.category : null,
-    engine_volume_from: parseDecimal(synced.engineVolumeFrom),
-    engine_volume_to: parseDecimal(synced.engineVolumeTo),
-    drivetrain: synced.driveTypes.length ? [...synced.driveTypes] : null,
-    colors: synced.colors.length ? [...synced.colors] : null,
-    fuel_consumption_from: parseDecimal(synced.fuelConsumptionFrom),
-    fuel_consumption_to: parseDecimal(synced.fuelConsumptionTo),
-    ev_range_from: parseNumber(synced.rangeFrom),
-    ev_range_to: parseNumber(synced.rangeTo),
-    battery_capacity_from: parseDecimal(synced.batteryCapacityFrom),
-    battery_capacity_to: parseDecimal(synced.batteryCapacityTo),
-    power_from: parseNumber(synced.powerFrom),
-    power_to: parseNumber(synced.powerTo),
-    seats_from: parseNumber(synced.seatsFrom),
-    seats_to: parseNumber(synced.seatsTo),
-    doors_from: parseNumber(synced.doorsFrom),
-    doors_to: parseNumber(synced.doorsTo),
-    body_types: synced.bodyTypes.length ? [...synced.bodyTypes] : null,
-    seller_filter: (synced.sellerFilter || null) as SellerFilterValue | null,
-    accident: (synced.accident || null) as AccidentFilterValue | null,
-    zero_mileage: synced.zeroMileage || null,
-    bargain: synced.bargain || null,
-    vin_verified: synced.vinVerified || null,
-    owners_max: parseOwnersMax(synced.ownersMax),
-    in_credit: mapTri(synced.inCredit),
-    usa_import: mapTri(synced.usaImport),
-    not_customs: mapTri(synced.notCustoms),
-    metallic: synced.metallic || null,
+    engine_volume_from: isUsa ? null : parseDecimal(synced.engineVolumeFrom),
+    engine_volume_to: isUsa ? null : parseDecimal(synced.engineVolumeTo),
+    drivetrain: isUsa ? null : synced.driveTypes.length ? [...synced.driveTypes] : null,
+    colors: isUsa ? null : synced.colors.length ? [...synced.colors] : null,
+    fuel_consumption_from: isUsa ? null : parseDecimal(synced.fuelConsumptionFrom),
+    fuel_consumption_to: isUsa ? null : parseDecimal(synced.fuelConsumptionTo),
+    ev_range_from: isUsa ? null : parseNumber(synced.rangeFrom),
+    ev_range_to: isUsa ? null : parseNumber(synced.rangeTo),
+    battery_capacity_from: isUsa ? null : parseDecimal(synced.batteryCapacityFrom),
+    battery_capacity_to: isUsa ? null : parseDecimal(synced.batteryCapacityTo),
+    power_from: isUsa ? null : parseNumber(synced.powerFrom),
+    power_to: isUsa ? null : parseNumber(synced.powerTo),
+    seats_from: isUsa ? null : parseNumber(synced.seatsFrom),
+    seats_to: isUsa ? null : parseNumber(synced.seatsTo),
+    doors_from: isUsa ? null : parseNumber(synced.doorsFrom),
+    doors_to: isUsa ? null : parseNumber(synced.doorsTo),
+    body_types: isUsa ? null : synced.bodyTypes.length ? [...synced.bodyTypes] : null,
+    seller_filter: isUsa ? null : ((synced.sellerFilter || null) as SellerFilterValue | null),
+    accident: isUsa ? null : ((synced.accident || null) as AccidentFilterValue | null),
+    zero_mileage: isUsa ? null : synced.zeroMileage || null,
+    bargain: isUsa ? null : synced.bargain || null,
+    vin_verified: isUsa ? null : synced.vinVerified || null,
+    owners_max: isUsa ? null : parseOwnersMax(synced.ownersMax),
+    in_credit: isUsa ? null : mapTri(synced.inCredit),
+    usa_import: isUsa ? null : mapTri(synced.usaImport),
+    not_customs: isUsa ? null : mapTri(synced.notCustoms),
+    metallic: isUsa ? null : synced.metallic || null,
     power_unit: synced.powerUnit || "hp",
-    published_within_days: customPublished
+    published_within_days: isUsa || customPublished
       ? null
       : parsePublishedWithinDays(synced.publishedWithinDays),
-    published_older_than_days: customPublished
+    published_older_than_days: isUsa || customPublished
       ? null
       : parsePublishedOlderThanDays(synced.publishedOlderThanDays),
-    published_from: customPublished ? parsePublishedDateTime(synced.publishedFrom) : null,
-    published_to: customPublished ? parsePublishedDateTime(synced.publishedTo) : null,
+    published_from: isUsa || !customPublished ? null : parsePublishedDateTime(synced.publishedFrom),
+    published_to: isUsa || !customPublished ? null : parsePublishedDateTime(synced.publishedTo),
+  };
+
+  if (!isUsa) return base;
+
+  return {
+    ...base,
+    max_odometer_miles:
+      Number.isFinite(maxMiles) && maxMiles && maxMiles > 0 ? maxMiles : null,
+    keyword: (synced.name || "").trim() || null,
+    damages: auctionDamages.length ? auctionDamages : null,
+    exclude_damages: auctionExclude.length ? auctionExclude : null,
+    acv_from: parseNumber(synced.priceFrom),
+    acv_to: parseNumber(synced.priceTo),
+    bid_from: parseNumber(synced.auctionBidFrom),
+    bid_to: parseNumber(synced.auctionBidTo),
+    auctions,
+    // За замовчуванням увімкнено; вимкнути лише явною галочкою off.
+    notify_bidding_start: synced.notifyBiddingStart !== false,
   };
 }
 
@@ -443,7 +480,7 @@ export function fromBackendSearchFilters(
   return {
     ...base,
     name: "",
-    category: (["all", "used", "new", "import"].includes(category)
+    category: (["all", "used", "new", "import", "usa"].includes(category)
       ? category
       : "all") as SearchFilterState["category"],
     brand,
@@ -510,6 +547,44 @@ export function fromBackendSearchFilters(
     })(),
     publishedFrom: raw.published_from ? toLocalDateTimeInput(String(raw.published_from)) : "",
     publishedTo: raw.published_to ? toLocalDateTimeInput(String(raw.published_to)) : "",
+    auctionSources: [...base.auctionSources],
+    maxOdometerMiles: "",
+    auctionDamages: [],
+    auctionExcludeDamages: [],
+    auctionBidFrom: "",
+    auctionBidTo: "",
+    notifyBiddingStart: true,
+    ...(category === "usa"
+      ? {
+          auctionSources: (() => {
+            const rawAuctions = Array.isArray(raw.auctions) ? raw.auctions.map(String) : [];
+            const allowed = rawAuctions.filter(a => a === "copart" || a === "iaai");
+            return (allowed.length
+              ? allowed
+              : [...base.auctionSources]) as SearchFilterState["auctionSources"];
+          })(),
+          maxOdometerMiles: formatPlainNumber(
+            (raw.max_odometer_miles as number | null) ?? null,
+          ),
+          auctionDamages: Array.isArray(raw.damages) ? raw.damages.map(String) : [],
+          auctionExcludeDamages: Array.isArray(raw.exclude_damages)
+            ? raw.exclude_damages.map(String)
+            : [],
+          auctionBidFrom: formatPlainNumber((raw.bid_from as number | null) ?? null),
+          auctionBidTo: formatPlainNumber((raw.bid_to as number | null) ?? null),
+          priceFrom: formatPlainNumber(
+            ((raw.acv_from as number | null) ?? (raw.price_from as number | null)) ?? null,
+          ),
+          priceTo: formatPlainNumber(
+            ((raw.acv_to as number | null) ?? (raw.price_to as number | null)) ?? null,
+          ),
+          name: String(raw.keyword || ""),
+          notifyBiddingStart:
+            raw.notify_bidding_start === false || raw.notify_bidding_start === "false"
+              ? false
+              : true,
+        }
+      : {}),
   };
 }
 
@@ -531,6 +606,16 @@ const COMPARE_KEYS: (keyof BackendSearchFilters)[] = [
   "region",
   "sources",
   "category",
+  "max_odometer_miles",
+  "keyword",
+  "damages",
+  "exclude_damages",
+  "acv_from",
+  "acv_to",
+  "bid_from",
+  "bid_to",
+  "auctions",
+  "notify_bidding_start",
   "engine_volume_from",
   "engine_volume_to",
   "drivetrain",
@@ -607,13 +692,25 @@ export function findMatchingSearch(
 }
 
 export function buildSearchName(filters: SearchFilterState): string {
-  const custom = filters.name.trim();
-  if (custom) return custom;
-
   const synced = syncSearchFilterArrays(filters);
   const brands = effectiveBrands(synced);
   const models = effectiveModels(synced);
   const regions = effectiveRegions(synced);
+
+  if (synced.category === "usa") {
+    const car = [brands[0], models[0]].filter(Boolean).join(" ");
+    const auctions = (synced.auctionSources?.length
+      ? synced.auctionSources
+      : ["copart", "iaai"]
+    )
+      .map(a => a.toUpperCase())
+      .join("+");
+    if (car) return `🇺🇸 ${car} · ${auctions}`;
+    return `🇺🇸 Аукціони · ${auctions}`;
+  }
+
+  const custom = filters.name.trim();
+  if (custom) return custom;
 
   const parts: string[] = [];
   if (brands.length === 1) parts.push(brands[0]);

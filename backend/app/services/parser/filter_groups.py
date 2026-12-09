@@ -38,6 +38,12 @@ def filters_to_dict(filters: SearchFilters | dict) -> dict:
         data["models"] = sorted(models)
     if regions := data.get("regions"):
         data["regions"] = sorted(regions)
+    if auctions := data.get("auctions"):
+        data["auctions"] = sorted(auctions)
+    if damages := data.get("damages"):
+        data["damages"] = sorted(damages)
+    if exclude := data.get("exclude_damages"):
+        data["exclude_damages"] = sorted(exclude)
     return data
 
 
@@ -56,6 +62,9 @@ def similar_fetch_signature(filters: SearchFilters) -> str | None:
         return None
     model = norm_text(filters.model or "")
     category = (filters.category or "all").strip().lower()
+    # USA: лише exact-групи (різні ACV/damage/bid не можна «розширювати» як UA).
+    if category == "usa":
+        return None
     from app.services.search.multi_source import sources_for_filters
 
     sources = tuple(sources_for_filters(filters))
@@ -233,6 +242,13 @@ def search_monitor_display_name(search) -> str:
     if filters.model:
         parts.append(filters.model.strip())
     label = " · ".join(parts)
+    cat = (filters.category or "").strip().lower()
+    if cat == "usa":
+        auctions = [str(a).upper() for a in (filters.auctions or ["copart", "iaai"])]
+        auction_part = "+".join(auctions[:2]) if auctions else "USA"
+        if label:
+            return f"🇺🇸 {label} · {auction_part}"
+        return f"🇺🇸 Аукціони · {auction_part}"
     region = (filters.region or "").strip()
     if region and norm_text(region) not in ("вся україна", ""):
         region_short = region.removeprefix("м.").removeprefix("М.").strip()
@@ -250,4 +266,11 @@ def listing_matches_search_query(listing, search) -> bool:
 
     item = listing_to_out(listing)
     filters = parse_search_filters(getattr(search, "filters", None))
+    from app.services.auctions.monitor import (
+        is_auction_monitor,
+        listing_matches_auction_monitor,
+    )
+
+    if is_auction_monitor(filters):
+        return listing_matches_auction_monitor(item, filters)
     return listing_out_matches_filters(item, filters)

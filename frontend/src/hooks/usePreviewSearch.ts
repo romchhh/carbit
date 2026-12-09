@@ -2,11 +2,21 @@
 
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/contexts/AuthProvider";
-import { listingSearch, fx, getApiErrorMessage, isGuestSearchLimitError, isSearchRateLimitError, ApiError } from "@/lib/api";
+import {
+  auctionSearch,
+  listingSearch,
+  fx,
+  getApiErrorMessage,
+  isGuestSearchLimitError,
+  isSearchRateLimitError,
+  ApiError,
+} from "@/lib/api";
 import { syncGuestSearchQuota } from "@/lib/guest-search";
 import { resolveDisplayCurrency } from "@/lib/display-currency";
 import {
+  DEFAULT_AUCTION_SOURCES,
   DEFAULT_FILTERS,
+  isUsaAuctionCategory,
   normalizePriceRange,
   normalizeYearRange,
   type SearchFilterState,
@@ -162,6 +172,44 @@ export function usePreviewSearch(
     [],
   );
 
+  const buildAuctionFilters = useCallback((nextFilters: SearchFilterState) => {
+    const years = normalizeYearRange(nextFilters.yearFrom, nextFilters.yearTo);
+    const milesRaw = String(nextFilters.maxOdometerMiles || "").replace(/\s/g, "");
+    const maxMiles = milesRaw ? Number.parseInt(milesRaw, 10) : null;
+    const brand = (nextFilters.brand || "").trim();
+    const model = (nextFilters.model || "").trim();
+    const damages = (nextFilters.auctionDamages || []).map(x => String(x).trim()).filter(Boolean);
+    const exclude = (nextFilters.auctionExcludeDamages || [])
+      .map(x => String(x).trim())
+      .filter(Boolean);
+    const acv = normalizePriceRange(nextFilters.priceFrom, nextFilters.priceTo);
+    const bid = normalizePriceRange(nextFilters.auctionBidFrom, nextFilters.auctionBidTo);
+    const parseMoney = (raw: string) => {
+      const n = Number.parseInt(String(raw || "").replace(/\s/g, ""), 10);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    return {
+      brand: brand || null,
+      makes: brand ? [brand] : null,
+      model: model || null,
+      models: model ? [model] : null,
+      year_from: years.from ? Number.parseInt(years.from, 10) : null,
+      year_to: years.to ? Number.parseInt(years.to, 10) : null,
+      max_odometer_miles: Number.isFinite(maxMiles) && maxMiles && maxMiles > 0 ? maxMiles : null,
+      keyword: (nextFilters.name || "").trim() || null,
+      damages: damages.length ? damages : null,
+      exclude_damages: exclude.length ? exclude : null,
+      acv_from: parseMoney(acv.from),
+      acv_to: parseMoney(acv.to),
+      bid_from: parseMoney(bid.from),
+      bid_to: parseMoney(bid.to),
+      auctions: (nextFilters.auctionSources?.length
+        ? nextFilters.auctionSources
+        : [...DEFAULT_AUCTION_SOURCES]
+      ) as string[],
+    };
+  }, []);
+
   const searchSlice = useCallback(
     async (
       nextFilters: SearchFilterState,
@@ -170,6 +218,27 @@ export function usePreviewSearch(
       apiPage: number,
       signal?: AbortSignal,
     ): Promise<PageResult> => {
+      if (isUsaAuctionCategory(nextFilters.category)) {
+        if (guestMode) {
+          throw new ApiError(401, "Пошук аукціонів США доступний після входу");
+        }
+        const data = await auctionSearch.search(
+          buildAuctionFilters(nextFilters),
+          apiPage,
+          SEARCH_FIRST_BATCH,
+          signal,
+        );
+        return {
+          items: data.items,
+          total: data.total,
+          pages: data.pages || Math.max(1, Math.ceil((data.total || 0) / SEARCH_FIRST_BATCH)),
+          marketTotal: data.market_total,
+          sources: data.sources,
+          partial: data.partial,
+          from_cache: data.from_cache,
+        };
+      }
+
       const data = guestMode
         ? await listingSearch.guestSearch(
             buildRequestFilters(nextFilters, nextFreshness),
@@ -200,7 +269,7 @@ export function usePreviewSearch(
         guestSearchesRemaining: data.guest_searches_remaining,
       };
     },
-    [buildRequestFilters, guestMode],
+    [buildAuctionFilters, buildRequestFilters, guestMode],
   );
 
   /**

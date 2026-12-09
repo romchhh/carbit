@@ -15,10 +15,10 @@ from fastapi import HTTPException
 
 # Live multi-source searches in flight (each may fan out to 3 sources)
 LIVE_SEARCH_LIMIT = 8
-# Concurrent OLX scrapes (API-first швидший за HTML — можна трохи вище)
-OLX_SCRAPE_LIMIT = 3
-# Concurrent AUTO.RIA search pipelines (API key shared)
-AUTO_RIA_SEARCH_LIMIT = 6
+# Concurrent OLX (API-first /api/v1/offers/ — легше за HTML)
+OLX_SCRAPE_LIMIT = 5
+# Concurrent AUTO.RIA HTML pipelines (без paid API key на live)
+AUTO_RIA_SEARCH_LIMIT = 8
 
 # How long a user waits for a free slot before we reject
 LIVE_SEARCH_WAIT_SECONDS = 45.0
