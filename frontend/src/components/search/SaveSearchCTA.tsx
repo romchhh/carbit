@@ -101,7 +101,7 @@ export function SaveSearchCTA({
         )}
       </div>
 
-      {limitReached && <UpgradeOffer title="Ліміт моніторингів вичерпано" compact />}
+      {limitReached && <UpgradeOffer title="Ліміт моніторингів вичерпано" />}
 
       {!hideSubscriptionPitch && !limitReached && user && (user.plan === "free" || Boolean(successMessage)) && (
         <SubscriptionPitch

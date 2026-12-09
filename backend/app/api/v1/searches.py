@@ -229,6 +229,10 @@ async def create_search(
     if body.seed_listings:
         await seed_search_baseline(db, sq, body.seed_listings)
 
+    from app.services.notifications.monitor_welcome import notify_monitor_connected
+
+    await notify_monitor_connected(db, user, sq)
+
     schedule_parse_search(sq.id)
     return await search_query_to_out(db, sq)
 
@@ -245,8 +249,9 @@ async def update_search(
         raise HTTPException(404, "Search not found")
 
     updates = body.model_dump(exclude_none=True)
-    if updates.get("is_active") is True and not sq.is_active:
-        user = await _get_user(user_id, db)
+    was_inactive = not sq.is_active
+    user = await _get_user(user_id, db)
+    if updates.get("is_active") is True and was_inactive:
         active_count = await db.scalar(
             select(func.count())
             .select_from(SearchQuery)
@@ -263,6 +268,11 @@ async def update_search(
 
     if "filters" in updates or updates.get("is_active") is True:
         schedule_parse_search(sq.id)
+
+    if updates.get("is_active") is True and was_inactive:
+        from app.services.notifications.monitor_welcome import notify_monitor_connected
+
+        await notify_monitor_connected(db, user, sq)
 
     return await search_query_to_out(db, sq)
 

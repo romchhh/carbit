@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { AdvancedSearchPanel } from "@/components/search/AdvancedSearchPanel";
 import { AuctionSearchFilters } from "@/components/search/AuctionSearchFilters";
 import { UpgradeOffer } from "@/components/billing/UpgradeOffer";
@@ -42,10 +42,13 @@ import {
 } from "@/lib/search-catalog";
 import type { SearchFreshness } from "@/lib/search-preview";
 import { resolveDisplayCurrency, type DisplayCurrency } from "@/lib/display-currency";
-import { applyVoiceSearchFilters } from "@/lib/search-filters-api";
+import {
+  applyVoiceSearchFilters,
+  toBackendSearchFilters,
+} from "@/lib/search-filters-api";
 import { syncSearchFilterArrays } from "@/lib/search-filter-multi";
 import { isMarketDiscoveryResult } from "@/lib/voice-search-summary";
-import type { AiParseSearchResult } from "@/lib/api";
+import { searches as searchesApi, type AiParseSearchResult } from "@/lib/api";
 
 type Props = {
   filters: SearchFilterState;
@@ -156,6 +159,28 @@ export function SearchFiltersPanel({
   };
 
   const usaMode = isUsaAuctionCategory(filters.category);
+  /** У редакторі збереженого моніторингу чекбокс теж потрібен. */
+  const showBiddingNotify = Boolean(monitorConnected || connectedMonitorId);
+
+  const persistBiddingNotify = useCallback(
+    (notifyBiddingStart: boolean) => {
+      if (!connectedMonitorId) return;
+      const next = syncSearchFilterArrays({ ...filters, notifyBiddingStart });
+      void searchesApi
+        .update(connectedMonitorId, { filters: toBackendSearchFilters(next) })
+        .catch(() => {
+          /* локальний стан уже оновлено; наступне збереження підхопить */
+        });
+    },
+    [connectedMonitorId, filters],
+  );
+
+  const updateAuctionFilters = (patch: Partial<SearchFilterState>) => {
+    update(patch);
+    if (typeof patch.notifyBiddingStart === "boolean" && showBiddingNotify) {
+      persistBiddingNotify(patch.notifyBiddingStart);
+    }
+  };
 
   const scrollToSearch = () => {
     window.requestAnimationFrame(() => {
@@ -330,9 +355,10 @@ export function SearchFiltersPanel({
             {usaMode ? (
               <AuctionSearchFilters
                 filters={filters}
-                onChange={update}
+                onChange={updateAuctionFilters}
                 compact={compactFilters}
                 sidebar={sidebar}
+                monitorConnected={showBiddingNotify}
               />
             ) : (
               <>
@@ -556,15 +582,17 @@ export function SearchFiltersPanel({
           </button>
 
           {monitorSlot ? (
-            <div className="space-y-2">
-              {monitorSlot}
-              {saveSuccess && !monitorConnected && (
+            <div className="space-y-3">
+              {!saveLimitReached && monitorSlot}
+              {saveSuccess && !monitorConnected && !saveLimitReached && (
                 <p className="text-[12px] font-medium text-emerald-dark">{saveSuccess}</p>
               )}
               {saveError && !saveLimitReached && (
                 <p className="text-[12px] font-medium text-red-600">{saveError}</p>
               )}
-              {saveLimitReached && <UpgradeOffer title="Ліміт моніторингів вичерпано" compact />}
+              {saveLimitReached && (
+                <UpgradeOffer title="Ліміт моніторингів вичерпано" />
+              )}
             </div>
           ) : null}
 

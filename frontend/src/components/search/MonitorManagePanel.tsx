@@ -167,6 +167,8 @@ export function MonitorManagePanel({
               searchButtonLabel="Зберегти зміни"
               searchingButtonLabel="Зберігаємо…"
               searching={saving}
+              monitorConnected
+              connectedMonitorId={search.id}
             />
           </div>
 

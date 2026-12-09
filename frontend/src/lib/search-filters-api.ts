@@ -629,7 +629,7 @@ const COMPARE_KEYS: (keyof BackendSearchFilters)[] = [
   "bid_to",
   "auctions",
   "auction_timing",
-  "notify_bidding_start",
+  // notify_bidding_start — налаштування моніторингу, не критерій «того самого» пошуку
   "engine_volume_from",
   "engine_volume_to",
   "drivetrain",

@@ -42,6 +42,8 @@ type Props = {
   onChange: (patch: Partial<SearchFilterState>) => void;
   compact?: boolean;
   sidebar?: boolean;
+  /** Сповіщення про старт торгів — лише для підключеного моніторингу. */
+  monitorConnected?: boolean;
 };
 
 const MILEAGE_PRESETS = [
@@ -93,7 +95,13 @@ function parseMoney(raw: string): number | null {
 }
 
 /** Фільтри «🇺🇸 З США»: компактні секції, як розширений пошук UA. */
-export function AuctionSearchFilters({ filters, onChange, compact, sidebar }: Props) {
+export function AuctionSearchFilters({
+  filters,
+  onChange,
+  compact,
+  sidebar,
+  monitorConnected = false,
+}: Props) {
   const sources = filters.auctionSources?.length
     ? filters.auctionSources
     : [...DEFAULT_AUCTION_SOURCES];
@@ -508,29 +516,41 @@ export function AuctionSearchFilters({ filters, onChange, compact, sidebar }: Pr
         </label>
       </FilterAccordionSection>
 
-      <div
-        className={cn(
-          "rounded-2xl border border-border/80 bg-white p-3.5",
-          compact && "p-3",
-        )}
-      >
-        <label className="flex cursor-pointer items-start gap-3">
-          <input
-            type="checkbox"
-            checked={Boolean(filters.notifyBiddingStart)}
-            onChange={e => onChange({ notifyBiddingStart: e.target.checked })}
-            className="mt-0.5 h-4 w-4 shrink-0 rounded border-border text-emerald accent-emerald focus:ring-emerald/40"
-          />
-          <span className="min-w-0">
-            <span className="block text-[13px] font-semibold leading-snug text-ink">
-              Сповістити коли почнуться торги
+      {monitorConnected ? (
+        <div
+          className={cn(
+            "rounded-2xl border border-emerald/25 bg-emerald/5 p-3.5",
+            compact && "p-3",
+          )}
+        >
+          <label className="flex cursor-pointer items-start gap-3">
+            <input
+              type="checkbox"
+              checked={Boolean(filters.notifyBiddingStart)}
+              onChange={e => onChange({ notifyBiddingStart: e.target.checked })}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-border text-emerald accent-emerald focus:ring-emerald/40"
+            />
+            <span className="min-w-0">
+              <span className="block text-[13px] font-semibold leading-snug text-ink">
+                Сповістити коли почнуться торги
+              </span>
+              <span className="mt-0.5 block text-[12px] leading-snug text-muted">
+                У Telegram прийде посилання на лот Copart/IAAI, щойно торги стануть активними.
+              </span>
             </span>
-            <span className="mt-0.5 block text-[12px] leading-snug text-muted">
-              У Telegram прийде посилання на лот Copart/IAAI, щойно торги стануть активними.
-            </span>
-          </span>
-        </label>
-      </div>
+          </label>
+        </div>
+      ) : (
+        <p
+          className={cn(
+            "rounded-2xl border border-border/70 bg-surface/60 px-3.5 text-[12px] leading-snug text-muted",
+            compact ? "py-2.5" : "py-3",
+          )}
+        >
+          Сповіщення про старт торгів зʼявляться після підключення моніторингу (увімкнені за
+          замовчуванням).
+        </p>
+      )}
     </div>
   );
 }
