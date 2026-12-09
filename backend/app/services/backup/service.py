@@ -11,7 +11,7 @@ from app.core.config import ROOT_DIR, settings
 from app.core.timezone import now_kyiv
 from app.services.backup.dump import dump_primary_database_gz, gzip_plain_file
 from app.services.backup.telegram_delivery import send_backup_files_to_admins
-from app.services.monitoring.alerts import notify_monitor_admins
+from app.services.monitoring.alerts import notify_monitor_admins, notify_personal_admins
 
 logger = logging.getLogger(__name__)
 
@@ -113,7 +113,7 @@ async def run_backup_and_notify(*, manual: bool = False) -> BackupRunResult:
         )
 
     if manual:
-        await notify_monitor_admins(
+        await notify_personal_admins(
             f"✅ <b>Бекап БД</b> ({html.escape(label)})\n"
             f"📁 <code>{html.escape(', '.join(file_names))}</code>\n"
             f"💾 {sizes_mb:.2f} MB · {html.escape(source)}"

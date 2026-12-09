@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from app.core.config import monitor_admin_chat_ids
+from app.core.config import error_log_chat_ids, monitor_admin_chat_ids
 from app.services.monitoring.parser_status import is_benign_parser_error, normalize_parser_source
 from app.services.monitoring.collect import format_status_message
 from app.services.monitoring.models import ComponentStatus, HealthLevel, SystemStatus
@@ -20,6 +20,16 @@ class MonitorConfigTests(unittest.TestCase):
             self.assertEqual(monitor_admin_chat_ids(), ["1734355788", "7119952932"])
         finally:
             config.settings.MONITOR_ADMIN_IDS = original
+
+    def test_error_log_chat_id_defaults_to_cb_group(self):
+        from app.core import config
+
+        original = config.settings.TELEGRAM_ERROR_CHAT_ID
+        try:
+            config.settings.TELEGRAM_ERROR_CHAT_ID = "-1005869251653"
+            self.assertEqual(error_log_chat_ids(), ["-1005869251653"])
+        finally:
+            config.settings.TELEGRAM_ERROR_CHAT_ID = original
 
 
 class MonitorFormatTests(unittest.TestCase):

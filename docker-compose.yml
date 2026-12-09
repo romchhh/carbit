@@ -63,6 +63,7 @@ services:
       SQLITE_MIGRATE_FORCE: ${SQLITE_MIGRATE_FORCE:-0}
       REDIS_URL: ${KV_URL:-sqlite://database/kv.db}
       MONITOR_ADMIN_IDS: ${MONITOR_ADMIN_IDS:-1734355788,7119952932}
+      TELEGRAM_ERROR_CHAT_ID: ${TELEGRAM_ERROR_CHAT_ID:--1005869251653}
       FRONTEND_INTERNAL_URL: http://frontend:3000
       TELEGRAM_MEDIA_DIR: /app/media
       UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
@@ -98,6 +99,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://carbit:carbit@postgres:5432/carbit}
       REDIS_URL: ${KV_URL:-sqlite://database/kv.db}
       MONITOR_ADMIN_IDS: ${MONITOR_ADMIN_IDS:-1734355788,7119952932}
+      TELEGRAM_ERROR_CHAT_ID: ${TELEGRAM_ERROR_CHAT_ID:--1005869251653}
     entrypoint: ["python", "main.py"]
     working_dir: /app/bot
     volumes:
@@ -121,6 +123,7 @@ services:
       TELEGRAM_MEDIA_DIR: /app/media
       FRONTEND_INTERNAL_URL: http://frontend:3000
       MONITOR_ADMIN_IDS: ${MONITOR_ADMIN_IDS:-1734355788,7119952932}
+      TELEGRAM_ERROR_CHAT_ID: ${TELEGRAM_ERROR_CHAT_ID:--1005869251653}
     entrypoint: ["python", "main.py"]
     working_dir: /app/worker
     volumes:

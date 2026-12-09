@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.core.config import CREDIT_LEAD_EMAILS
 from app.services.email import send_credit_lead_email
-from app.services.monitoring.alerts import notify_monitor_admins
+from app.services.monitoring.alerts import notify_personal_admins
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +182,7 @@ async def create_credit_lead(body: CreditLeadCreate) -> CreditLeadResponse:
         logger.warning("CREDIT_LEAD_EMAILS is empty — credit lead email skipped")
 
     try:
-        await notify_monitor_admins("\n".join(lines))
+        await notify_personal_admins("\n".join(lines))
     except Exception:
         logger.exception("Failed to notify admins about credit lead")
 

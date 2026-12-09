@@ -55,7 +55,9 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_USERNAME: str = ""
     TELEGRAM_BOT_URL: str = ""
     TELEGRAM_ADMIN_CHAT_ID: str = "585621771"
-    # Моніторинг: алерти + /status у боті (через кому)
+    # CB-група: логи помилок / системні алерти (не особисті чати адмінів)
+    TELEGRAM_ERROR_CHAT_ID: str = "-1005869251653"
+    # Моніторинг: хто може /status у боті + доставка бекапів (через кому)
     MONITOR_ADMIN_IDS: str = "1734355788,7119952932"
     MONITOR_CHECK_INTERVAL_SECONDS: int = 120
     MONITOR_DAILY_REPORT_HOUR: int = 22
@@ -236,10 +238,8 @@ CREDIT_LEAD_EMAILS: tuple[str, ...] = (
 PERSONAL_DATA_CONSENT_VERSION = "bisbank-2026-11-19"
 
 
-def monitor_admin_chat_ids() -> list[str]:
-    raw = (settings.MONITOR_ADMIN_IDS or settings.TELEGRAM_ADMIN_CHAT_ID or "").strip()
+def _parse_chat_ids(raw: str) -> list[str]:
     ids = [part.strip() for part in raw.replace(";", ",").split(",") if part.strip()]
-    # Унікальні, порядок збережено
     seen: set[str] = set()
     out: list[str] = []
     for chat_id in ids:
@@ -247,3 +247,16 @@ def monitor_admin_chat_ids() -> list[str]:
             seen.add(chat_id)
             out.append(chat_id)
     return out
+
+
+def monitor_admin_chat_ids() -> list[str]:
+    raw = (settings.MONITOR_ADMIN_IDS or settings.TELEGRAM_ADMIN_CHAT_ID or "").strip()
+    return _parse_chat_ids(raw)
+
+
+def error_log_chat_ids() -> list[str]:
+    """Куди слати логи помилок / системні алерти (CB-група)."""
+    raw = (settings.TELEGRAM_ERROR_CHAT_ID or "").strip()
+    if raw:
+        return _parse_chat_ids(raw)
+    return monitor_admin_chat_ids()

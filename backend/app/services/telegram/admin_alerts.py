@@ -5,7 +5,7 @@ import html
 import logging
 import time
 
-from app.core.config import monitor_admin_chat_ids
+from app.core.config import error_log_chat_ids
 from app.services.telegram.client import telegram_client
 
 logger = logging.getLogger(__name__)
@@ -53,13 +53,13 @@ async def notify_admin_parsing_error(
     details: str | None = None,
     url: str | None = None,
 ) -> None:
-    """Надсилає адміну повідомлення про проблему парсингу (з cooldown, щоб не спамити)."""
-    chat_ids = monitor_admin_chat_ids()
+    """Надсилає в CB-групу повідомлення про проблему парсингу (з cooldown, щоб не спамити)."""
+    chat_ids = error_log_chat_ids()
     if not chat_ids:
-        logger.warning("MONITOR_ADMIN_IDS not configured; skipping admin alert")
+        logger.warning("TELEGRAM_ERROR_CHAT_ID not configured; skipping parsing alert")
         return
     if not telegram_client.enabled:
-        logger.warning("Telegram bot token not configured; skipping admin alert")
+        logger.warning("Telegram bot token not configured; skipping parsing alert")
         return
 
     dedupe_key = _dedupe_key(source, error)
@@ -87,9 +87,9 @@ async def notify_admin_parsing_error(
         for chat_id in chat_ids:
             result = await telegram_client.send_message(chat_id, text)
             if not result or not result.get("ok"):
-                logger.error("Failed to send admin parsing alert to Telegram chat %s", chat_id)
+                logger.error("Failed to send parsing alert to Telegram chat %s", chat_id)
     except Exception:
-        logger.exception("Exception while sending admin parsing alert")
+        logger.exception("Exception while sending parsing alert")
 
 
 def schedule_admin_parsing_error(
