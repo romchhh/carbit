@@ -515,7 +515,7 @@ export function AuctionSearchFilters({
         >
           <input
             type="checkbox"
-            checked={Boolean(filters.notifyBiddingStart)}
+            checked={filters.notifyBiddingStart !== false}
             onChange={e => onChange({ notifyBiddingStart: e.target.checked })}
             className="mt-0.5 h-4 w-4 shrink-0 rounded border-border text-emerald accent-emerald focus:ring-emerald/40"
           />

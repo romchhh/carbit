@@ -173,17 +173,23 @@ export function usePreviewSearch(
   );
 
   const buildAuctionFilters = useCallback((nextFilters: SearchFilterState) => {
-    const years = normalizeYearRange(nextFilters.yearFrom, nextFilters.yearTo);
-    const milesRaw = String(nextFilters.maxOdometerMiles || "").replace(/\s/g, "");
+    // Синхрон brand/model з масивами — той самий стан, що й toBackendSearchFilters.
+    const synced = {
+      ...nextFilters,
+      brand: (nextFilters.brand || nextFilters.brands?.[0] || "").trim(),
+      model: (nextFilters.model || nextFilters.models?.[0] || "").trim(),
+    };
+    const years = normalizeYearRange(synced.yearFrom, synced.yearTo);
+    const milesRaw = String(synced.maxOdometerMiles || "").replace(/\s/g, "");
     const maxMiles = milesRaw ? Number.parseInt(milesRaw, 10) : null;
-    const brand = (nextFilters.brand || "").trim();
-    const model = (nextFilters.model || "").trim();
-    const damages = (nextFilters.auctionDamages || []).map(x => String(x).trim()).filter(Boolean);
-    const exclude = (nextFilters.auctionExcludeDamages || [])
+    const brand = synced.brand;
+    const model = synced.model;
+    const damages = (synced.auctionDamages || []).map(x => String(x).trim()).filter(Boolean);
+    const exclude = (synced.auctionExcludeDamages || [])
       .map(x => String(x).trim())
       .filter(Boolean);
-    const acv = normalizePriceRange(nextFilters.priceFrom, nextFilters.priceTo);
-    const bid = normalizePriceRange(nextFilters.auctionBidFrom, nextFilters.auctionBidTo);
+    const acv = normalizePriceRange(synced.priceFrom, synced.priceTo);
+    const bid = normalizePriceRange(synced.auctionBidFrom, synced.auctionBidTo);
     const parseMoney = (raw: string) => {
       const n = Number.parseInt(String(raw || "").replace(/\s/g, ""), 10);
       return Number.isFinite(n) && n > 0 ? n : null;
@@ -196,19 +202,19 @@ export function usePreviewSearch(
       year_from: years.from ? Number.parseInt(years.from, 10) : null,
       year_to: years.to ? Number.parseInt(years.to, 10) : null,
       max_odometer_miles: Number.isFinite(maxMiles) && maxMiles && maxMiles > 0 ? maxMiles : null,
-      keyword: (nextFilters.name || "").trim() || null,
+      keyword: (synced.name || "").trim() || null,
       damages: damages.length ? damages : null,
       exclude_damages: exclude.length ? exclude : null,
       acv_from: parseMoney(acv.from),
       acv_to: parseMoney(acv.to),
       bid_from: parseMoney(bid.from),
       bid_to: parseMoney(bid.to),
-      auctions: (nextFilters.auctionSources?.length
-        ? nextFilters.auctionSources
+      auctions: (synced.auctionSources?.length
+        ? synced.auctionSources
         : [...DEFAULT_AUCTION_SOURCES]
       ) as string[],
       auction_timing: (() => {
-        const t = String(nextFilters.auctionTiming || "").trim().toLowerCase();
+        const t = String(synced.auctionTiming || "").trim().toLowerCase();
         return t === "upcoming" || t === "live" || t === "ended" ? t : null;
       })(),
     };

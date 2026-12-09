@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import datetime, timezone
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,12 +21,11 @@ from app.models.models import (
     User,
 )
 from app.schemas.schemas import AuctionSearchFilters, ListingOut, SearchFilters
-from app.services.auctions.damage import lot_matches_damage
+from app.services.auctions.match import listing_matches_auction_filters
 from app.services.auctions.service import run_auction_search
 from app.services.auctions.timing import (
     is_bidding_window,
     listing_auction_datetime,
-    listing_matches_timing,
     normalize_auction_timing,
 )
 from app.services.listings.upsert import upsert_listing
@@ -80,8 +78,8 @@ def search_filters_to_auction(filters: SearchFilters) -> AuctionSearchFilters:
         keyword=filters.keyword,
         damages=filters.damages,
         exclude_damages=filters.exclude_damages,
-        acv_from=filters.acv_from or filters.price_from,
-        acv_to=filters.acv_to or filters.price_to,
+        acv_from=filters.acv_from if filters.acv_from is not None else filters.price_from,
+        acv_to=filters.acv_to if filters.acv_to is not None else filters.price_to,
         bid_from=filters.bid_from,
         bid_to=filters.bid_to,
         auctions=auctions or ["copart", "iaai"],
@@ -98,94 +96,9 @@ def auction_monitor_sources(filters: SearchFilters) -> list[str]:
     return raw or ["copart", "iaai"]
 
 
-def _as_int(value: Any) -> int | None:
-    if value is None or value == "":
-        return None
-    try:
-        return int(float(str(value).replace(",", "").replace("$", "").strip()))
-    except (TypeError, ValueError):
-        return None
-
-
 def listing_matches_auction_monitor(item: ListingOut, filters: SearchFilters) -> bool:
-    """Матч після live auction search (і для лінкування з БД)."""
-    src = (item.source or "").strip().lower()
-    allowed = set(auction_monitor_sources(filters))
-    if src not in allowed:
-        return False
-
-    brands = [b.lower() for b in (filters.brands or []) if b]
-    if filters.brand:
-        brands.append(filters.brand.lower())
-    brands = list(dict.fromkeys(brands))
-    if brands:
-        hay = f"{item.brand} {item.title}".lower()
-        if not any(b in hay for b in brands):
-            return False
-
-    models = [m.lower() for m in (filters.models or []) if m]
-    if filters.model:
-        models.append(filters.model.lower())
-    models = list(dict.fromkeys(models))
-    if models:
-        hay = f"{item.model} {item.title}".lower()
-        if not any(m in hay for m in models):
-            return False
-
-    if filters.year_from and item.year and item.year < filters.year_from:
-        return False
-    if filters.year_to and item.year and item.year > filters.year_to:
-        return False
-
-    sd = item.source_data if isinstance(item.source_data, dict) else {}
-    miles_n = _as_int(sd.get("odometer_miles"))
-    if filters.max_odometer_miles and miles_n is not None and miles_n > filters.max_odometer_miles:
-        return False
-
-    bid_n = _as_int(sd.get("current_bid") if sd.get("current_bid") not in (None, "", 0) else sd.get("high_bid"))
-    if filters.bid_from and bid_n is not None and bid_n < filters.bid_from:
-        return False
-    if filters.bid_to and bid_n is not None and bid_n > filters.bid_to:
-        return False
-
-    acv_n = _as_int(sd.get("acv"))
-    acv_from = filters.acv_from or filters.price_from
-    acv_to = filters.acv_to or filters.price_to
-    if acv_from and acv_n is not None and acv_n < acv_from:
-        return False
-    if acv_to and acv_n is not None and acv_n > acv_to:
-        return False
-
-    primary = sd.get("damage")
-    secondary = sd.get("secondary_damage")
-    if not lot_matches_damage(
-        primary=str(primary) if primary else None,
-        secondary=str(secondary) if secondary else None,
-        include=filters.damages,
-        exclude=filters.exclude_damages,
-    ):
-        return False
-
-    keyword = (filters.keyword or "").strip().lower()
-    if keyword:
-        blob = " ".join(
-            [
-                item.title or "",
-                item.brand or "",
-                item.model or "",
-                str(sd.get("lot_number") or ""),
-                str(sd.get("stock_number") or ""),
-                item.vin or "",
-                str(sd.get("vin_masked") or ""),
-            ]
-        ).lower()
-        if keyword not in blob:
-            return False
-
-    if not listing_matches_timing(item, filters.auction_timing):
-        return False
-
-    return True
+    """Той самий жорсткий матч, що й live `/auctions/search`."""
+    return listing_matches_auction_filters(item, search_filters_to_auction(filters))
 
 
 async def process_auction_monitor_group(

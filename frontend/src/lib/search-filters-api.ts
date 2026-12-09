@@ -7,7 +7,12 @@ import type {
   SellerFilterValue,
   TriFilterValue,
 } from "@/lib/search-catalog";
-import { DEFAULT_FILTERS, effectiveYearBounds, sanitizeFilterSources } from "@/lib/search-catalog";
+import {
+  DEFAULT_FILTERS,
+  effectiveYearBounds,
+  normalizePriceRange,
+  sanitizeFilterSources,
+} from "@/lib/search-catalog";
 import {
   effectiveBrands,
   effectiveModels,
@@ -236,17 +241,26 @@ export function toBackendSearchFilters(filters: SearchFilterState): BackendSearc
 
   if (!isUsa) return base;
 
+  // Як у live auction search: нормалізуємо «від/до», щоб збережений монітор = превʼю.
+  const acv = normalizePriceRange(synced.priceFrom, synced.priceTo);
+  const bid = normalizePriceRange(synced.auctionBidFrom, synced.auctionBidTo);
+  const acvFrom = parseNumber(acv.from);
+  const acvTo = parseNumber(acv.to);
+
   return {
     ...base,
+    // ACV у $ — дублюємо в price_* для зворотної сумісності зі старими моніторами.
+    price_from: acvFrom,
+    price_to: acvTo,
     max_odometer_miles:
       Number.isFinite(maxMiles) && maxMiles && maxMiles > 0 ? maxMiles : null,
     keyword: (synced.name || "").trim() || null,
     damages: auctionDamages.length ? auctionDamages : null,
     exclude_damages: auctionExclude.length ? auctionExclude : null,
-    acv_from: parseNumber(synced.priceFrom),
-    acv_to: parseNumber(synced.priceTo),
-    bid_from: parseNumber(synced.auctionBidFrom),
-    bid_to: parseNumber(synced.auctionBidTo),
+    acv_from: acvFrom,
+    acv_to: acvTo,
+    bid_from: parseNumber(bid.from),
+    bid_to: parseNumber(bid.to),
     auctions,
     auction_timing: (() => {
       const t = String(synced.auctionTiming || "").trim().toLowerCase();

@@ -19,7 +19,15 @@ from app.schemas.schemas import (
 from app.services.auctions import copart as copart_mod
 from app.services.auctions import iaai as iaai_mod
 from app.services.auctions.mapper import copart_lot_to_listing, iaai_lot_to_listing
-from app.services.auctions.timing import listing_matches_timing, normalize_auction_timing
+from app.services.auctions.match import (
+    _damage_lists,
+    _makes,
+    _models,
+    _selected_auctions,
+    listing_matches_auction_filters,
+    needs_expanded_fetch,
+)
+from app.services.auctions.timing import normalize_auction_timing
 
 logger = logging.getLogger(__name__)
 
@@ -28,136 +36,18 @@ _cache: dict[str, tuple[float, PaginatedListings]] = {}
 _inflight: dict[str, asyncio.Task[PaginatedListings]] = {}
 
 
-def _selected_auctions(filters: AuctionSearchFilters) -> list[str]:
-    raw = [str(x).strip().lower() for x in (filters.auctions or []) if str(x).strip()]
-    allowed = {"copart", "iaai"}
-    out = [x for x in raw if x in allowed]
-    # Завжди лише два джерела аукціонів.
-    return out or ["copart", "iaai"]
-
-
-def _makes(filters: AuctionSearchFilters) -> list[str]:
-    makes: list[str] = []
-    for m in filters.makes or []:
-        if m and str(m).strip():
-            makes.append(str(m).strip())
-    if filters.brand and str(filters.brand).strip():
-        b = str(filters.brand).strip()
-        if b.upper() not in {x.upper() for x in makes}:
-            makes.append(b)
-    return makes
-
-
-def _models(filters: AuctionSearchFilters) -> list[str]:
-    models: list[str] = []
-    for m in filters.models or []:
-        if m and str(m).strip():
-            models.append(str(m).strip())
-    if filters.model and str(filters.model).strip():
-        b = str(filters.model).strip()
-        if b.upper() not in {x.upper() for x in models}:
-            models.append(b)
-    return models
-
-
-def _damage_lists(filters: AuctionSearchFilters) -> tuple[list[str], list[str]]:
-    from app.services.auctions.damage import normalize_damage_code
-
-    include = [
-        c
-        for c in (normalize_damage_code(str(x)) for x in (filters.damages or []))
-        if c
-    ]
-    exclude = [
-        c
-        for c in (normalize_damage_code(str(x)) for x in (filters.exclude_damages or []))
-        if c
-    ]
-    # Dedup, preserve order
-    def _uniq(items: list[str]) -> list[str]:
-        seen: set[str] = set()
-        out: list[str] = []
-        for x in items:
-            if x not in seen:
-                seen.add(x)
-                out.append(x)
-        return out
-
-    include = _uniq(include)
-    exclude = _uniq([x for x in exclude if x not in set(include)])
-    return include, exclude
-
-
 def _money_bounds(
     filters: AuctionSearchFilters,
 ) -> tuple[int | None, int | None, int | None, int | None]:
     return filters.acv_from, filters.acv_to, filters.bid_from, filters.bid_to
 
 
-def _in_range(value: int | None, lo: int | None, hi: int | None) -> bool:
-    if lo is None and hi is None:
-        return True
-    if value is None:
-        return False
-    if lo is not None and value < lo:
-        return False
-    if hi is not None and value > hi:
-        return False
-    return True
-
-
-def _listing_acv(listing: ListingOut) -> int | None:
-    sd = listing.source_data if isinstance(listing.source_data, dict) else {}
-    raw = sd.get("acv")
-    try:
-        n = int(float(raw)) if raw is not None else 0
-    except (TypeError, ValueError):
-        n = 0
-    return n if n > 0 else None
-
-
-def _listing_bid(listing: ListingOut) -> int | None:
-    sd = listing.source_data if isinstance(listing.source_data, dict) else {}
-    if sd.get("price_is_acv"):
-        # Ціна = ACV-орієнтир, не ставка.
-        for key in ("current_bid", "high_bid"):
-            try:
-                n = int(float(sd.get(key) or 0))
-            except (TypeError, ValueError):
-                n = 0
-            if n > 0:
-                return n
-        return None
-    try:
-        n = int(listing.price or 0)
-    except (TypeError, ValueError):
-        n = 0
-    if n > 0:
-        return n
-    for key in ("current_bid", "high_bid"):
-        try:
-            n = int(float(sd.get(key) or 0))
-        except (TypeError, ValueError):
-            n = 0
-        if n > 0:
-            return n
-    return None
-
-
-def _listing_passes_money(
-    listing: ListingOut,
-    *,
-    acv_from: int | None,
-    acv_to: int | None,
-    bid_from: int | None,
-    bid_to: int | None,
-) -> bool:
-    if not _in_range(_listing_acv(listing), acv_from, acv_to):
-        return False
-    if bid_from is not None or bid_to is not None:
-        if not _in_range(_listing_bid(listing), bid_from, bid_to):
-            return False
-    return True
+def _apply_strict_filters(
+    mapped: list[ListingOut],
+    filters: AuctionSearchFilters,
+) -> list[ListingOut]:
+    """Фінальний гейт: жоден критерій не покладається лише на відповідь API."""
+    return [x for x in mapped if listing_matches_auction_filters(x, filters)]
 
 
 def _cache_key(filters: AuctionSearchFilters, page: int, per_page: int) -> str:
@@ -205,26 +95,6 @@ def _interleave(*groups: list[ListingOut]) -> list[ListingOut]:
     return out
 
 
-def _listing_passes_damage(
-    listing: ListingOut,
-    *,
-    include: list[str],
-    exclude: list[str],
-) -> bool:
-    if not include and not exclude:
-        return True
-    from app.services.auctions.damage import lot_matches_damage
-
-    sd = listing.source_data if isinstance(listing.source_data, dict) else {}
-    return lot_matches_damage(
-        primary=str(sd.get("damage") or "") or None,
-        secondary=str(sd.get("secondary_damage") or "") or None,
-        loss_type=str(sd.get("loss_type") or "") or None,
-        include=include or None,
-        exclude=exclude or None,
-    )
-
-
 _IAAI_DAMAGE_KEYWORDS = {
     "WATER/FLOOD": "Flood",
     "FRONT END": "Front End",
@@ -258,10 +128,9 @@ async def _fetch_copart(
     page: int,
     per_page: int,
 ) -> tuple[list[ListingOut], int | None, str | None]:
-    # Ставка / фаза торгів без Solr-facet — тягнемо більше й пост-фільтруємо.
-    timing = normalize_auction_timing(filters.auction_timing)
-    need_post = bid_from is not None or bid_to is not None or timing is not None
-    page_size = 100 if need_post else per_page
+    # API-фільтри + завжди повний пост-матч (марка/рік/милі/ACV/ставка/damage/timing).
+    expand = needs_expanded_fetch(filters)
+    page_size = 100 if expand else per_page
     lots, total, err = await copart_mod.search_lots(
         makes=makes or None,
         models=models or None,
@@ -277,29 +146,10 @@ async def _fetch_copart(
         page_size=page_size,
     )
     mapped = [x for x in (copart_lot_to_listing(lot) for lot in lots) if x]
-    if include or exclude:
-        mapped = [
-            x
-            for x in mapped
-            if _listing_passes_damage(x, include=include, exclude=exclude)
-        ]
-    if acv_from is not None or acv_to is not None or need_post:
-        mapped = [
-            x
-            for x in mapped
-            if _listing_passes_money(
-                x,
-                acv_from=acv_from,
-                acv_to=acv_to,
-                bid_from=bid_from,
-                bid_to=bid_to,
-            )
-        ]
-    if timing is not None:
-        mapped = [x for x in mapped if listing_matches_timing(x, timing)]
-    if need_post:
+    mapped = _apply_strict_filters(mapped, filters)
+    if expand:
         mapped = mapped[:per_page]
-        total = len(mapped) if total is None else max(len(mapped), total if not need_post else len(mapped))
+        total = len(mapped)
     return mapped, total, err
 
 
@@ -319,19 +169,13 @@ async def _fetch_iaai(
     per_page: int,
 ) -> tuple[list[ListingOut], int | None, str | None]:
     # Без detail-сторінок: search HTML уже дає фото/пробіг/ACV (~2–3с разом з Copart).
-    # Damage facet у IAAI нестабільний — keyword + пост-фільтр.
+    # Damage facet у IAAI нестабільний — keyword + повний пост-фільтр.
     size = 25 if per_page <= 25 else 50
     iaai_keyword = keyword
     if not iaai_keyword and include:
         iaai_keyword = _IAAI_DAMAGE_KEYWORDS.get(include[0], include[0])
-    timing = normalize_auction_timing(filters.auction_timing)
-    need_post = (
-        bool(exclude and not include)
-        or bid_from is not None
-        or bid_to is not None
-        or timing is not None
-    )
-    fetch_size = 100 if need_post else size
+    expand = needs_expanded_fetch(filters) or bool(include or exclude)
+    fetch_size = 100 if expand else size
     lots, total, err = await iaai_mod.search_lots(
         makes=makes or None,
         models=models or None,
@@ -348,30 +192,10 @@ async def _fetch_iaai(
         fetch_details=0,
     )
     mapped = [x for x in (iaai_lot_to_listing(lot) for lot in lots) if x]
-    if include or exclude:
-        mapped = [
-            x
-            for x in mapped
-            if _listing_passes_damage(x, include=include, exclude=exclude)
-        ]
-    if acv_from is not None or acv_to is not None or bid_from is not None or bid_to is not None:
-        mapped = [
-            x
-            for x in mapped
-            if _listing_passes_money(
-                x,
-                acv_from=acv_from,
-                acv_to=acv_to,
-                bid_from=bid_from,
-                bid_to=bid_to,
-            )
-        ]
-    if timing is not None:
-        mapped = [x for x in mapped if listing_matches_timing(x, timing)]
-    if include or exclude or need_post:
+    mapped = _apply_strict_filters(mapped, filters)
+    if expand:
         mapped = mapped[:per_page]
-        if total is not None:
-            total = max(len(mapped), total if not (exclude or need_post) else len(mapped))
+        total = len(mapped)
     return mapped, total, err
 
 
@@ -455,6 +279,8 @@ async def _run_uncached(
     sources.sort(key=lambda s: 0 if s.source == "copart" else 1)
 
     items = _interleave(*(buckets.get(name, []) for name in ("copart", "iaai")))
+    # Повторний гейт після merge — на випадок розʼїзду між джерелами.
+    items = _apply_strict_filters(items, filters)
     page_items = items[:per_page]
     total = market_total if market_total > 0 else len(page_items)
     pages = max(1, math.ceil(total / per_page)) if total else 1

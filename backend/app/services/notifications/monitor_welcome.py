@@ -72,6 +72,8 @@ def format_monitor_filters_lines(filters: SearchFilters) -> list[str]:
         auctions = [str(a).upper() for a in (filters.auctions or ["copart", "iaai"]) if a]
         if auctions:
             lines.append("Аукціони: " + "+".join(auctions))
+        if filters.year_from or filters.year_to:
+            lines.append(f"Рік {filters.year_from or '…'}–{filters.year_to or '…'}")
         timing = TIMING_UA.get(str(filters.auction_timing or "").lower())
         if timing:
             lines.append(timing)
@@ -91,6 +93,12 @@ def format_monitor_filters_lines(filters: SearchFilters) -> list[str]:
                 "Ставка "
                 f"{_money(filters.bid_from, currency='USD', usa=True)} – "
                 f"{_money(filters.bid_to, currency='USD', usa=True)}"
+            )
+        if filters.damages:
+            lines.append("Пошкодження: " + ", ".join(str(d) for d in filters.damages[:4]))
+        if filters.exclude_damages:
+            lines.append(
+                "Без: " + ", ".join(str(d) for d in filters.exclude_damages[:4])
             )
         if filters.notify_bidding_start is not False:
             lines.append("Сповіщення, коли почнуться торги")

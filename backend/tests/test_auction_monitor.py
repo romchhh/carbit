@@ -172,6 +172,91 @@ def test_listing_matches_auction_monitor():
     assert listing_matches_auction_monitor(low_acv, filters) is False
 
 
+def test_monitor_rejects_missing_values_when_bounds_set():
+    """Live search відкидає лоти без ACV/ставки/миль — монітор має так само."""
+    base = _lot()
+    no_miles = base.model_copy(
+        update={"source_data": {**(base.source_data or {}), "odometer_miles": None}}
+    )
+    assert (
+        listing_matches_auction_monitor(
+            no_miles, SearchFilters(category="usa", max_odometer_miles=50000)
+        )
+        is False
+    )
+
+    no_acv = base.model_copy(
+        update={"source_data": {**(base.source_data or {}), "acv": None}, "price": 4100}
+    )
+    assert (
+        listing_matches_auction_monitor(
+            no_acv, SearchFilters(category="usa", acv_from=5000, acv_to=20000)
+        )
+        is False
+    )
+
+    no_bid = base.model_copy(
+        update={
+            "price": 0,
+            "source_data": {
+                **(base.source_data or {}),
+                "current_bid": None,
+                "high_bid": None,
+                "price_is_acv": True,
+                "acv": 12000,
+            },
+        }
+    )
+    assert (
+        listing_matches_auction_monitor(
+            no_bid, SearchFilters(category="usa", bid_from=1000, bid_to=9000)
+        )
+        is False
+    )
+
+    no_year = base.model_copy(update={"year": None})
+    assert (
+        listing_matches_auction_monitor(
+            no_year, SearchFilters(category="usa", year_from=2018, year_to=2022)
+        )
+        is False
+    )
+
+
+def test_monitor_timing_filter():
+    upcoming = _lot(
+        source_data={
+            **(_lot().source_data or {}),
+            "auction_datetime": "2099-06-01T15:00:00+00:00",
+        }
+    )
+    ended = _lot(
+        id="iaai_ended",
+        source_data={
+            **(_lot().source_data or {}),
+            "auction_datetime": "2000-01-01T15:00:00+00:00",
+        },
+    )
+    assert (
+        listing_matches_auction_monitor(
+            upcoming, SearchFilters(category="usa", auction_timing="upcoming")
+        )
+        is True
+    )
+    assert (
+        listing_matches_auction_monitor(
+            upcoming, SearchFilters(category="usa", auction_timing="ended")
+        )
+        is False
+    )
+    assert (
+        listing_matches_auction_monitor(
+            ended, SearchFilters(category="usa", auction_timing="ended")
+        )
+        is True
+    )
+
+
 def test_keyword_and_source_gates():
     filters = SearchFilters(category="usa", auctions=["copart"], keyword="81234567")
     copart = _lot(
@@ -182,3 +267,58 @@ def test_keyword_and_source_gates():
     assert listing_matches_auction_monitor(copart, filters) is True
     iaai = _lot(source="iaai")
     assert listing_matches_auction_monitor(iaai, filters) is False
+
+
+def test_exclude_damage_rejects_unknown_damage():
+    """Без даних про пошкодження не пропускаємо, якщо є exclude (flood/burn…)."""
+    item = _lot(
+        source_data={
+            "odometer_miles": 30000,
+            "current_bid": 4100,
+            "acv": 12000,
+            "damage": None,
+            "secondary_damage": None,
+            "loss_type": None,
+        }
+    )
+    assert (
+        listing_matches_auction_monitor(
+            item, SearchFilters(category="usa", exclude_damages=["WATER/FLOOD"])
+        )
+        is False
+    )
+
+
+def test_brand_model_not_substring_false_positive():
+    """Короткі марки не мають матчитись усередині інших слів."""
+    item = _lot(
+        brand="Program Auto",
+        model="X",
+        title="2020 Program Auto Special",
+        source_data={
+            "odometer_miles": 10000,
+            "current_bid": 1000,
+            "acv": 9000,
+            "damage": "Side",
+        },
+    )
+    assert (
+        listing_matches_auction_monitor(item, SearchFilters(category="usa", brand="Ram"))
+        is False
+    )
+
+
+def test_keyword_all_tokens_required():
+    item = _lot(title="2020 Honda Civic LX", brand="Honda", model="Civic")
+    assert (
+        listing_matches_auction_monitor(
+            item, SearchFilters(category="usa", keyword="civic lx")
+        )
+        is True
+    )
+    assert (
+        listing_matches_auction_monitor(
+            item, SearchFilters(category="usa", keyword="civic touring")
+        )
+        is False
+    )
