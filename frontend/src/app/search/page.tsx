@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -49,7 +49,7 @@ const PUBLIC_SEARCH_DEFAULTS: SearchFilterState = {
   currency: "USD",
 };
 
-export default function PublicSearchPage() {
+function PublicSearchPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, loading } = useAuth();
@@ -436,5 +436,19 @@ export default function PublicSearchPage() {
         />
       )}
     </>
+  );
+}
+
+export default function PublicSearchPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[50vh] items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald border-t-transparent" />
+        </div>
+      }
+    >
+      <PublicSearchPageInner />
+    </Suspense>
   );
 }

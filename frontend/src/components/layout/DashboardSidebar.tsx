@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { CarbitLogo } from "@/components/brand/CarbitLogo";
@@ -58,15 +58,22 @@ function useNavBadges(): Record<NavBadgeKey, number> {
 
 export function DashboardSidebar({ searchesUsed, searchesLimit, planId, isTrial }: Props) {
   const pathname = usePathname();
-  const searchParams = useSearchParams();
   const badges = useNavBadges();
+  const [usaActive, setUsaActive] = useState(false);
+
+  useEffect(() => {
+    if (pathname !== "/app/search") {
+      setUsaActive(false);
+      return;
+    }
+    setUsaActive(
+      wantsUsaAuctionsFromQuery(new URLSearchParams(window.location.search).get("category")),
+    );
+  }, [pathname]);
 
   const isActive = (href: string) => {
     if (isUsaAuctionsHref(href)) {
-      return (
-        pathname === "/app/search" &&
-        wantsUsaAuctionsFromQuery(searchParams.get("category"))
-      );
+      return pathname === "/app/search" && usaActive;
     }
     const pathOnly = href.split("?")[0];
     return pathname === pathOnly || pathname.startsWith(pathOnly + "/");

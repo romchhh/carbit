@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
@@ -30,7 +30,7 @@ import {
 } from "@/lib/search-draft";
 import type { SearchQuery } from "@/types/api";
 
-export default function SearchPage() {
+function SearchPageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user, loading: authLoading, initialized } = useAuth();
@@ -303,5 +303,19 @@ export default function SearchPage() {
         onConnected={handleSave}
       />
     </div>
+  );
+}
+
+export default function SearchPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[40vh] items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-emerald border-t-transparent" />
+        </div>
+      }
+    >
+      <SearchPageInner />
+    </Suspense>
   );
 }
