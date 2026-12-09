@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { IconCreditCard, IconHelp, IconZap } from "@/components/icons";
+import { IconCreditCard, IconHelp } from "@/components/icons";
 import { SocialIconRow } from "@/components/social/SocialIconRow";
 import {
   formatPlanPrice,
@@ -22,7 +22,6 @@ type Props = {
   isTrial?: boolean;
   variant?: Variant;
   className?: string;
-  /** Примусово показати навіть на pro (рідко потрібно). */
   force?: boolean;
 };
 
@@ -37,7 +36,6 @@ export function SubscriptionPitch({
 }: Props) {
   const isFree = planId === "free";
   const nextId = nextPaidPlanId(planId, searchesLimit);
-  // Бізнес (pro) — верхній тариф: без апселу, але плашку з лімітом лишаємо.
   if (!force && !isFree && !nextId && planId === "pro" && variant === "banner") return null;
 
   const next = nextId ? getPricingPlan(nextId) : null;
@@ -46,14 +44,11 @@ export function SubscriptionPitch({
 
   if (variant === "sidebar") {
     return (
-      <div className={cn("rounded-2xl bg-surface p-4", className)}>
-        <div className="mb-1 text-[11px] font-bold uppercase tracking-[0.08em] text-muted">
-          Тариф
-        </div>
-        <div className="text-[14px] font-black text-ink">
+      <div className={cn("rounded-2xl border border-border bg-white p-4", className)}>
+        <div className="text-[14px] font-semibold text-ink">
           {planDisplayName(planId)}
           {isTrial ? (
-            <span className="ml-1 text-[11px] font-semibold text-emerald-dark">Пробний «Старт»</span>
+            <span className="ml-1 text-[12px] font-medium text-muted">· пробний «Старт»</span>
           ) : null}
         </div>
         <div className="mt-2 mb-2 flex justify-between text-[12px]">
@@ -74,37 +69,35 @@ export function SubscriptionPitch({
           />
         </div>
         {isTrial ? (
-          <p className="mt-3 text-[11px] leading-snug text-muted">
-            Пробний «Старт» — до {searchesLimit} моніторингів. Після 7 днів — Free (1). Оплата — від{" "}
-            {formatPlanPrice("lite")} / 30 днів.
+          <p className="mt-3 text-[12px] leading-snug text-muted">
+            Після 7 днів — Free (1). Оплата від {formatPlanPrice("lite")} / 30 днів.
           </p>
         ) : isFree ? (
-          <p className="mt-3 text-[11px] leading-snug text-muted">
-            1 моніторинг. Старт — {formatPlanPrice("lite")} · до 10. Про — {formatPlanPrice("standard")} · до 30.
+          <p className="mt-3 text-[12px] leading-snug text-muted">
+            Старт — {formatPlanPrice("lite")} · до 10. Про — {formatPlanPrice("standard")} · до 30.
           </p>
         ) : next ? (
-          <p className="mt-3 text-[11px] leading-snug text-muted">
-            Більше слотів: «{next.name}» — {formatPlanPrice(next.id)} / 30 днів · до{" "}
-            {planMonitorLimit(next.id)} моніторингів.
+          <p className="mt-3 text-[12px] leading-snug text-muted">
+            «{next.name}» — {formatPlanPrice(next.id)} / 30 днів · до {planMonitorLimit(next.id)}.
           </p>
         ) : null}
         <Link
           href="/app/billing"
           className={cn(
-            "mt-3 flex w-full items-center justify-center rounded-full px-3 py-2 text-[12px] font-bold transition-colors",
+            "mt-3 flex w-full items-center justify-center rounded-xl px-3 py-2.5 text-[13px] font-semibold transition-colors",
             isFree || nearLimit
               ? "bg-emerald text-white hover:bg-emerald-dark"
-              : "bg-ink text-white hover:bg-emerald",
+              : "bg-ink text-white hover:bg-ink/90",
           )}
         >
           {isFree ? "Оформити підписку" : nearLimit ? "Збільшити ліміт" : "Тарифи та оплата"}
         </Link>
         <Link
           href="/app/support"
-          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-full border border-border bg-white px-3 py-2 text-[12px] font-semibold text-ink transition-colors hover:bg-surface"
+          className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-xl border border-border bg-white px-3 py-2 text-[12px] font-medium text-ink transition-colors hover:bg-surface"
         >
           <IconHelp size={14} />
-          Підтримка · FAQ
+          Підтримка
         </Link>
         <SocialIconRow className="mt-3 border-t border-border/60 pt-3" />
       </div>
@@ -116,7 +109,7 @@ export function SubscriptionPitch({
       <Link
         href="/app/billing"
         className={cn(
-          "inline-flex w-full items-center justify-center gap-2 rounded-full border border-border bg-white px-4 py-2.5 text-[13px] font-bold text-ink transition-colors hover:bg-surface",
+          "inline-flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-white px-4 py-2.5 text-[13px] font-semibold text-ink transition-colors hover:bg-surface",
           className,
         )}
       >
@@ -126,42 +119,40 @@ export function SubscriptionPitch({
     );
   }
 
-  // banner
   return (
     <section
       className={cn(
-        "overflow-hidden rounded-2xl border border-ink/10 bg-ink px-5 py-5 text-white sm:px-6",
+        "rounded-2xl border border-border bg-white px-5 py-5 sm:px-6",
         className,
       )}
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 max-w-xl">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald/20 px-2.5 py-1 text-[11px] font-semibold text-emerald">
-            <IconZap size={12} />
-            {isFree || isTrial ? "Без підписки обмежений доступ" : `Тариф «${planDisplayName(planId)}»`}
-          </div>
-          <h2 className="mt-3 text-[18px] font-black tracking-tight sm:text-[20px]">
+          <p className="text-[12px] font-medium text-muted">
+            {isFree || isTrial ? "Без підписки" : `Тариф «${planDisplayName(planId)}»`}
+          </p>
+          <h2 className="mt-1.5 text-[18px] font-semibold tracking-tight text-ink sm:text-[20px]">
             {isTrial
               ? "Пробний «Старт» — більше моніторингів після оплати"
               : isFree
-                ? "Підключіть підписку — не пропустіть лоти"
+                ? "Підключіть підписку, щоб не пропускати лоти"
                 : next
-                  ? "Більше моніторингів — більше угод"
-                  : "Ваша підписка активна"}
+                  ? "Більше моніторингів"
+                  : "Підписка активна"}
           </h2>
-          <p className="mt-2 text-[13px] leading-relaxed text-white/70">
+          <p className="mt-2 text-[13px] leading-relaxed text-muted">
             {isTrial
-              ? `Зараз до ${searchesLimit} активних пошуків (пробний «Старт»). Після 7 днів — Free (1). Оплатіть «${next?.name ?? "Старт"}» — до ${planMonitorLimit(next?.id ?? "lite")} моніторингів.`
+              ? `Зараз до ${searchesLimit} пошуків. Після 7 днів — Free (1). «${next?.name ?? "Старт"}» — до ${planMonitorLimit(next?.id ?? "lite")}.`
               : isFree
-                ? "Оплачуйте раз на 30 днів: автоматичний моніторинг AUTO.RIA і OLX, миттєві сповіщення в Telegram, анти-дубль на Про."
+                ? "Моніторинг AUTO.RIA і OLX, сповіщення в Telegram."
                 : next
-                  ? `Зараз ${searchesLimit} активних пошуків. «${next.name}» дає до ${planMonitorLimit(next.id)} — від ${formatPlanPrice(next.id)} з урахуванням залишку поточного періоду.`
-                  : "До 100 моніторингів, пріоритетна обробка і командний доступ. Керуйте оплатою в один клік."}
+                  ? `Зараз ${searchesLimit} пошуків. «${next.name}» — до ${planMonitorLimit(next.id)}, від ${formatPlanPrice(next.id)}.`
+                  : "До 100 моніторингів і пріоритетна обробка."}
           </p>
         </div>
         <Link
           href="/app/billing"
-          className="inline-flex shrink-0 items-center gap-2 rounded-full bg-emerald px-5 py-3 text-[14px] font-black text-white shadow-lg shadow-emerald/30 transition hover:bg-white hover:text-ink"
+          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-emerald px-5 py-3 text-[14px] font-semibold text-white transition hover:bg-emerald-dark"
         >
           <IconCreditCard size={16} />
           {isFree ? "Оформити підписку" : next ? `На «${next.name}»` : "Керувати"}
@@ -181,25 +172,19 @@ export function SubscriptionPitch({
               className={cn(
                 "rounded-xl border px-3 py-3 transition",
                 highlight
-                  ? "border-emerald/50 bg-emerald/15"
-                  : "border-white/10 bg-white/5 hover:bg-white/10",
+                  ? "border-emerald/40 bg-emerald/10"
+                  : "border-border bg-surface/40 hover:bg-surface",
               )}
             >
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-[13px] font-bold">{p.name}</span>
-                {current && (
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-emerald">
-                    ваш
-                  </span>
-                )}
+                <span className="text-[13px] font-semibold text-ink">{p.name}</span>
+                {current && <span className="text-[11px] font-medium text-emerald-dark">ваш</span>}
               </div>
-              <div className="mt-1 text-[15px] font-black text-emerald">
+              <div className="mt-1 text-[15px] font-semibold text-ink">
                 {formatPlanPrice(id)}
-                <span className="ml-1 text-[11px] font-medium text-white/50">/ 30 дн.</span>
+                <span className="ml-1 text-[11px] font-medium text-muted">/ 30 дн.</span>
               </div>
-              <div className="mt-1 text-[11px] text-white/55">
-                до {planMonitorLimit(id)} моніторингів
-              </div>
+              <div className="mt-1 text-[12px] text-muted">до {planMonitorLimit(id)} моніторингів</div>
             </Link>
           );
         })}

@@ -84,7 +84,7 @@ export function ExportMenu({ items, filename = "carbit-export", className, iconS
               "sm:right-0",
             )}
           >
-            <div className="border-b border-border/60 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-muted">
+            <div className="border-b border-border/60 px-3 py-2 text-[12px] font-medium text-muted">
               Формат файлу
             </div>
             {FORMATS.map(format => (

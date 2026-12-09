@@ -33,14 +33,14 @@ export function AutoRiaListingDetails({ listing, omitDescription = false }: Prop
       <div className="space-y-4">
         {sections.map(section => (
           <div key={section.title} className="rounded-2xl border border-border/70 bg-surface/40 p-4">
-            <h4 className="text-[11px] font-bold uppercase tracking-wide text-muted">{section.title}</h4>
+            <h4 className="text-[12px] font-medium text-muted">{section.title}</h4>
             <dl className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {section.rows.map(row => (
                 <div
                   key={`${section.title}-${row.label}-${row.value}`}
                   className={row.kind === "link" ? "sm:col-span-2" : "min-w-0"}
                 >
-                  <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted">{row.label}</dt>
+                  <dt className="text-[11px] font-medium text-muted">{row.label}</dt>
                   <dd className="mt-1">
                     {row.kind === "link" && row.href ? (
                       <a

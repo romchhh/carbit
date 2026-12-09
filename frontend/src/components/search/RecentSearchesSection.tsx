@@ -158,7 +158,7 @@ export function RecentSearchesSection({
     <section className={cn("mt-10", className)}>
       <div className="mb-3 flex items-end justify-between gap-3">
         <div>
-          <h2 className="text-[16px] font-black tracking-tight text-ink sm:text-[18px]">
+          <h2 className="text-[16px] font-semibold tracking-tight text-ink sm:text-[18px]">
             Останні пошуки
           </h2>
           <p className="mt-0.5 text-[12px] text-muted sm:text-[13px]">

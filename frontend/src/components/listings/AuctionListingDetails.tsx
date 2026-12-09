@@ -54,7 +54,7 @@ export function AuctionListingDetails({ listing, className, compact = false }: P
     <div className={cn("space-y-5", className)}>
       {groups.map(group => (
         <section key={group.title}>
-          <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">
+          <h3 className="mb-2 text-[12px] font-medium text-muted">
             {group.title}
           </h3>
           <div className="rounded-xl border border-border/70 bg-surface/40 px-3.5 py-1">

@@ -247,19 +247,13 @@ export function AuctionSearchFilters({
         })}
       </div>
 
-      {/* Фаза торгів — одразу під джерелами */}
       <div
         className={cn(
           "rounded-2xl border border-border/80 bg-white p-1.5",
           compact && "p-1",
         )}
       >
-        <p
-          className={cn(
-            "px-1.5 pb-1 font-medium uppercase tracking-wide text-muted",
-            compact ? "text-[10px]" : "text-[11px]",
-          )}
-        >
+        <p className={cn("px-1.5 pb-1 font-medium text-muted", compact ? "text-[11px]" : "text-[12px]")}>
           Торги
         </p>
         <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
@@ -438,9 +432,7 @@ export function AuctionSearchFilters({
       >
         <div className="space-y-2.5 pt-1">
           <div>
-            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
-              Уникати
-            </p>
+            <p className="mb-1.5 text-[12px] font-medium text-muted">Уникати</p>
             <div className="flex flex-wrap gap-1.5">
               {AUCTION_EXCLUDE_DAMAGE_PRESETS.map(({ value, label }) => {
                 const active = exclude.includes(value);
@@ -469,9 +461,7 @@ export function AuctionSearchFilters({
           </div>
 
           <div>
-            <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
-              Шукати типи
-            </p>
+            <p className="mb-1.5 text-[12px] font-medium text-muted">Шукати типи</p>
             <FilterOptionsPopover
               label="Тип пошкодження"
               value=""
@@ -517,40 +507,23 @@ export function AuctionSearchFilters({
       </FilterAccordionSection>
 
       {monitorConnected ? (
-        <div
+        <label
           className={cn(
-            "rounded-2xl border border-emerald/25 bg-emerald/5 p-3.5",
+            "flex cursor-pointer items-start gap-3 rounded-2xl border border-border bg-white p-3.5",
             compact && "p-3",
           )}
         >
-          <label className="flex cursor-pointer items-start gap-3">
-            <input
-              type="checkbox"
-              checked={Boolean(filters.notifyBiddingStart)}
-              onChange={e => onChange({ notifyBiddingStart: e.target.checked })}
-              className="mt-0.5 h-4 w-4 shrink-0 rounded border-border text-emerald accent-emerald focus:ring-emerald/40"
-            />
-            <span className="min-w-0">
-              <span className="block text-[13px] font-semibold leading-snug text-ink">
-                Сповістити коли почнуться торги
-              </span>
-              <span className="mt-0.5 block text-[12px] leading-snug text-muted">
-                У Telegram прийде посилання на лот Copart/IAAI, щойно торги стануть активними.
-              </span>
-            </span>
-          </label>
-        </div>
-      ) : (
-        <p
-          className={cn(
-            "rounded-2xl border border-border/70 bg-surface/60 px-3.5 text-[12px] leading-snug text-muted",
-            compact ? "py-2.5" : "py-3",
-          )}
-        >
-          Сповіщення про старт торгів зʼявляться після підключення моніторингу (увімкнені за
-          замовчуванням).
-        </p>
-      )}
+          <input
+            type="checkbox"
+            checked={Boolean(filters.notifyBiddingStart)}
+            onChange={e => onChange({ notifyBiddingStart: e.target.checked })}
+            className="mt-0.5 h-4 w-4 shrink-0 rounded border-border text-emerald accent-emerald focus:ring-emerald/40"
+          />
+          <span className="min-w-0 text-[13px] font-medium leading-snug text-ink">
+            Сповістити в Telegram, коли почнуться торги
+          </span>
+        </label>
+      ) : null}
     </div>
   );
 }

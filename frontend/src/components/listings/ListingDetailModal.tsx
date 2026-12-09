@@ -403,7 +403,7 @@ export function ListingDetailModal({
               </h2>
             </div>
             <div className="hidden min-w-0 flex-1 sm:block">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Деталі авто</p>
+              <p className="text-[12px] font-medium text-muted">Деталі авто</p>
               <p className="truncate text-[15px] font-bold leading-snug text-ink">
                 {isNewCar && <strong className="text-blue-600">НОВИЙ </strong>}
                 {listing.title}
@@ -697,9 +697,7 @@ export function ListingDetailModal({
 
                 {descriptionText ? (
                   <div className="mt-auto border-t border-border/50 pt-3">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                      Опис
-                    </p>
+                    <p className="text-[12px] font-medium text-muted">Опис</p>
                     <p className="mt-1 text-[12px] leading-relaxed text-muted whitespace-pre-wrap line-clamp-4">
                       {descriptionText}
                     </p>
@@ -765,7 +763,7 @@ export function ListingDetailModal({
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {specs.map(({ label, value }) => (
                   <div key={label} className="rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5">
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</div>
+                    <div className="text-[11px] font-medium text-muted">{label}</div>
                     <div className="mt-1 break-all text-[13px] font-semibold text-ink">{value}</div>
                   </div>
                 ))}

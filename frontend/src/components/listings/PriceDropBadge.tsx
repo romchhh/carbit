@@ -18,7 +18,7 @@ export function PriceDropBadge({ dropPercent, variant = "pill", className }: Pro
     return (
       <span
         className={cn(
-          "rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm",
+          "rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-semibold text-white",
           className,
         )}
       >
@@ -31,7 +31,7 @@ export function PriceDropBadge({ dropPercent, variant = "pill", className }: Pro
     return (
       <span
         className={cn(
-          "inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700",
+          "inline-flex rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700",
           className,
         )}
       >

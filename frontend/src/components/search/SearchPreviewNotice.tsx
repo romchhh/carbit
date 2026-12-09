@@ -40,14 +40,11 @@ export function SearchPreviewNotice({
   return (
     <div
       className={cn(
-        "relative mt-5 overflow-hidden rounded-2xl border border-emerald/20 bg-gradient-to-br from-emerald-light/80 via-white to-[#E8F4FD]/60 p-5 sm:p-6",
+        "mt-5 rounded-2xl border border-border bg-white p-4 sm:p-5",
         className,
       )}
     >
-      <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-emerald/10" />
-      <div className="pointer-events-none absolute -bottom-12 -left-8 h-28 w-28 rounded-full bg-[#229ED9]/10" />
-
-      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           {remaining > 0 ? (
             <p className="text-[14px] leading-relaxed text-muted">
@@ -72,12 +69,12 @@ export function SearchPreviewNotice({
           onClick={handleSaveClick}
           disabled={saving}
           className={cn(
-            "inline-flex shrink-0 items-center justify-center gap-2 rounded-full bg-[#229ED9] px-6 py-3.5 text-[15px] font-bold text-white shadow-lg shadow-[#229ED9]/20 transition-all hover:bg-[#1a8bc4] active:scale-[0.99] min-h-[48px] sm:min-h-[52px] sm:px-8 sm:py-4 sm:text-[16px] w-full sm:w-auto",
+            "inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-[#229ED9] px-5 py-3 text-[14px] font-semibold text-white transition-colors hover:bg-[#1a8bc4] sm:w-auto",
             "disabled:cursor-not-allowed disabled:opacity-60",
           )}
         >
           <IconTelegram size={18} />
-          {saving ? "Зберігаємо..." : "Зберегти пошук"}
+          {saving ? "Зберігаємо…" : "Зберегти пошук"}
         </button>
       </div>
 

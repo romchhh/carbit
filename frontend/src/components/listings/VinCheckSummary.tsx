@@ -72,14 +72,14 @@ export function VinCheckSummary({ cached, className, onClick }: Props) {
       <div className="flex flex-wrap items-center gap-2">
         <span
           className={cn(
-            "rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+            "rounded-full px-2 py-0.5 text-[10px] font-semibold",
             result.is_stolen ? "bg-red-600 text-white" : "bg-emerald text-white",
           )}
         >
           {result.is_stolen ? "У розшуку" : "ДАІ: ок"}
         </span>
         {auction && (
-          <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+          <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-semibold text-white">
             Аукціон
           </span>
         )}

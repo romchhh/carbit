@@ -96,7 +96,7 @@ function ListingCompareDesktopTable({
       <table className="w-full min-w-[640px] border-collapse text-[13px]">
         <thead>
           <tr>
-            <th className="sticky left-0 z-[1] w-[120px] min-w-[120px] border-b border-r border-border/60 bg-surface/90 px-3 py-4 text-left text-[11px] font-bold uppercase tracking-wide text-muted backdrop-blur-sm">
+            <th className="sticky left-0 z-[1] w-[120px] min-w-[120px] border-b border-r border-border/60 bg-surface/90 px-3 py-4 text-left text-[12px] font-medium text-muted backdrop-blur-sm">
               Параметр
             </th>
             {listings.map(listing => (
@@ -145,17 +145,17 @@ function ListingCompareDesktopTable({
                     >
                       {value}
                       {highlighted && row.key === "price" && (
-                        <span className="mt-1 block text-[10px] font-bold uppercase tracking-wide text-emerald-dark">
+                        <span className="mt-1 block text-[10px] font-semibold text-emerald-dark">
                           Найнижча
                         </span>
                       )}
                       {highlighted && row.key === "mileage" && (
-                        <span className="mt-1 block text-[10px] font-bold uppercase tracking-wide text-emerald-dark">
+                        <span className="mt-1 block text-[10px] font-semibold text-emerald-dark">
                           Менший пробіг
                         </span>
                       )}
                       {danger && row.key === "accident" && (
-                        <span className="mt-1 block text-[10px] font-bold uppercase tracking-wide text-red-600">
+                        <span className="mt-1 block text-[10px] font-semibold text-red-600">
                           Увага
                         </span>
                       )}

@@ -40,7 +40,7 @@ export function AppPage({
         <header className="mb-6 flex flex-col gap-4 sm:mb-7 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             {title && (
-              <h1 className="text-[22px] font-black tracking-tight text-ink sm:text-[26px]">{title}</h1>
+              <h1 className="text-[22px] font-semibold tracking-tight text-ink sm:text-[26px]">{title}</h1>
             )}
             {description && (
               <p className="mt-1.5 max-w-3xl text-[13px] leading-relaxed text-muted">{description}</p>
@@ -84,7 +84,7 @@ export function AppSectionGroup({
 }) {
   return (
     <div id={id} className={cn("scroll-mt-28 space-y-3", className)}>
-      <h2 className="px-0.5 text-[11px] font-bold uppercase tracking-[0.12em] text-muted">{label}</h2>
+      <h2 className="px-0.5 text-[13px] font-semibold text-muted">{label}</h2>
       <div className="space-y-3">{children}</div>
     </div>
   );
@@ -104,10 +104,13 @@ export function AppSectionHeading({
   return (
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
-        {eyebrow && (
-          <div className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted">{eyebrow}</div>
-        )}
-        <div className={cn("font-black text-ink", eyebrow ? "mt-1 text-[18px] sm:text-[20px]" : "text-[16px]")}>
+        {eyebrow && <div className="text-[12px] font-medium text-muted">{eyebrow}</div>}
+        <div
+          className={cn(
+            "font-semibold text-ink",
+            eyebrow ? "mt-1 text-[18px] sm:text-[20px]" : "text-[16px]",
+          )}
+        >
           {title}
         </div>
         {description && <p className="mt-1 text-[13px] leading-relaxed text-muted">{description}</p>}
@@ -159,8 +162,10 @@ export function AppStatCard({
 }) {
   return (
     <div className="rounded-2xl border border-border/40 bg-white px-4 py-4 sm:px-5 sm:py-5">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-muted">{label}</div>
-      <div className="mt-2 text-[26px] font-black leading-none tracking-tight text-ink sm:text-[28px]">{value}</div>
+      <div className="text-[12px] font-medium text-muted">{label}</div>
+      <div className="mt-2 text-[26px] font-semibold leading-none tracking-tight text-ink sm:text-[28px]">
+        {value}
+      </div>
       {sub && (
         <div className={cn("mt-2 text-[11px] leading-snug", accent ? "font-semibold text-emerald-dark" : "text-muted")}>
           {sub}

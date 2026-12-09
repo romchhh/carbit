@@ -189,8 +189,8 @@ function BillingPageInner() {
       <div className="mb-6 rounded-2xl border border-border/60 bg-surface/50 px-4 py-4 sm:px-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted">Зараз</div>
-            <div className="mt-1 text-[18px] font-black text-ink">
+            <div className="text-[12px] font-medium text-muted">Зараз</div>
+            <div className="mt-1 text-[18px] font-semibold text-ink">
               {subscription?.plan_name ?? user?.plan ?? "—"}
               {subscription?.is_trial_active ? (
                 <span className="ml-2 text-[12px] font-semibold text-emerald-dark">Trial</span>

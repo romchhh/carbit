@@ -124,7 +124,7 @@ export default function PaymentSuccessPage() {
               <IconCheck size={22} />
             </div>
             <div className="min-w-0">
-              <h1 className="text-[22px] font-black tracking-tight text-ink sm:text-[26px]">
+              <h1 className="text-[22px] font-semibold tracking-tight text-ink sm:text-[26px]">
                 Оплату прийнято
               </h1>
               <p className="mt-1.5 text-[13px] leading-relaxed text-muted sm:text-[14px]">
@@ -139,14 +139,12 @@ export default function PaymentSuccessPage() {
             </div>
           ) : (
             <>
-              <div className="mt-6 rounded-2xl border border-emerald/20 bg-emerald/5 px-4 py-4 sm:px-5">
-                <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-emerald-dark">
-                  Тариф
-                </div>
+              <div className="mt-6 rounded-2xl border border-border bg-white px-4 py-4 sm:px-5">
+                <div className="text-[12px] font-medium text-muted">Тариф</div>
                 <div className="mt-1 flex flex-wrap items-end justify-between gap-2">
-                  <div className="text-[20px] font-black text-ink sm:text-[22px]">{planName}</div>
+                  <div className="text-[20px] font-semibold text-ink sm:text-[22px]">{planName}</div>
                   {amountLabel && (
-                    <div className="text-[20px] font-black tabular-nums text-emerald-dark sm:text-[22px]">
+                    <div className="text-[20px] font-semibold tabular-nums text-ink sm:text-[22px]">
                       {amountLabel}
                     </div>
                   )}

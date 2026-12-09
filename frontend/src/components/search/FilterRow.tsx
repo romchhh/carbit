@@ -39,7 +39,7 @@ export function FilterRow({ label, value, onClick, className, disabled, leading,
         {filled ? (
           <span
             className={cn(
-              "font-medium uppercase tracking-[0.04em] text-muted",
+              "font-medium text-muted",
               compact ? "text-[10px]" : "text-[11px]",
             )}
           >

@@ -199,17 +199,17 @@ export function ListingCompareMobile({
                       >
                         {value}
                         {highlighted && row.key === "price" && (
-                          <span className="mt-0.5 block text-[9px] font-bold uppercase tracking-wide text-emerald-dark">
+                          <span className="mt-0.5 block text-[9px] font-semibold text-emerald-dark">
                             Найнижча
                           </span>
                         )}
                         {highlighted && row.key === "mileage" && (
-                          <span className="mt-0.5 block text-[9px] font-bold uppercase tracking-wide text-emerald-dark">
+                          <span className="mt-0.5 block text-[9px] font-semibold text-emerald-dark">
                             Менший пробіг
                           </span>
                         )}
                         {danger && row.key === "accident" && (
-                          <span className="mt-0.5 block text-[9px] font-bold uppercase tracking-wide text-red-600">
+                          <span className="mt-0.5 block text-[9px] font-semibold text-red-600">
                             Увага
                           </span>
                         )}

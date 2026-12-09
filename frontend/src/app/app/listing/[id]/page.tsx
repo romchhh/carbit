@@ -416,9 +416,7 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
             />
             {descriptionText ? (
               <div className="mt-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                  Опис
-                </p>
+                <p className="text-[12px] font-medium text-muted">Опис</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-muted whitespace-pre-wrap">
                   {descriptionText}
                 </p>
@@ -458,9 +456,7 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
                     key={label}
                     className="rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5"
                   >
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                      {label}
-                    </div>
+                    <div className="text-[11px] font-medium text-muted">{label}</div>
                     <div className="mt-1 text-[13px] font-semibold text-ink">{value}</div>
                   </div>
                 ))}
@@ -559,9 +555,7 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
             )}
             {descriptionText ? (
               <div className="mt-auto border-t border-border/50 pt-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
-                  Опис
-                </p>
+                <p className="text-[12px] font-medium text-muted">Опис</p>
                 <p className="mt-1 text-[12px] leading-relaxed text-muted whitespace-pre-wrap">
                   {descriptionText}
                 </p>

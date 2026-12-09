@@ -109,8 +109,8 @@ export function MobileSearchFiltersFab({
           onClick={() => setModalOpen(true)}
           className={cn(
             "inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl bg-emerald px-4 py-3",
-            "text-[13px] font-bold text-white shadow-[0_8px_24px_-6px_rgba(16,185,129,0.55)]",
-            "transition-all active:scale-[0.98]",
+            "text-[13px] font-semibold text-white",
+            "transition-colors active:scale-[0.98]",
           )}
         >
           <IconFilter size={18} />
@@ -124,10 +124,9 @@ export function MobileSearchFiltersFab({
             onClick={monitor.onClick}
             disabled={monitor.saving || monitor.disabled}
             className={cn(
-              "inline-flex min-h-[48px] flex-[1.15] items-center justify-center gap-2 rounded-2xl px-3 py-3",
-              "text-[12px] font-bold text-white shadow-[0_8px_24px_-6px_rgba(251,146,60,0.5)]",
-              "bg-gradient-to-br from-orange-300 via-orange-400 to-orange-500",
-              "transition-all active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-65",
+              "inline-flex min-h-[48px] flex-[1.15] items-center justify-center gap-2 rounded-2xl bg-orange-500 px-3 py-3",
+              "text-[12px] font-semibold text-white",
+              "transition-colors active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-65",
             )}
           >
             <IconTelegram size={17} className="shrink-0 text-white" />

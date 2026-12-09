@@ -112,7 +112,11 @@ export default function PricingPage() {
                         )}
                       >
                         {h}
-                        {i === 2 && <span className="block text-[10px] font-semibold text-emerald mt-0.5 uppercase tracking-wide">рекомендуємо</span>}
+                        {i === 2 && (
+                          <span className="mt-0.5 block text-[11px] font-medium text-emerald">
+                            рекомендуємо
+                          </span>
+                        )}
                       </th>
                     ))}
                   </tr>

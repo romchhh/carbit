@@ -169,12 +169,12 @@ export function ListingCard({
         <div className="absolute inset-x-0 top-0 z-[1] flex items-start justify-between gap-2 p-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {isNewForMonitor && (
-              <span className="rounded-full bg-emerald px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+              <span className="rounded-full bg-emerald px-2.5 py-1 text-[10px] font-semibold text-white">
                 Нове
               </span>
             )}
             {isNewCar && (
-              <span className="rounded-full bg-blue-600 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-sm">
+              <span className="rounded-full bg-blue-600 px-2.5 py-1 text-[10px] font-semibold text-white">
                 Новий
               </span>
             )}
@@ -333,12 +333,12 @@ export function ListingCard({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               {isNewForMonitor && (
-                <span className="hidden rounded-full bg-emerald px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white sm:inline-flex">
+                <span className="hidden rounded-full bg-emerald px-2 py-0.5 text-[10px] font-semibold text-white sm:inline-flex">
                   Нове
                 </span>
               )}
               {isNewCar && (
-                <span className="hidden rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white sm:inline-flex">
+                <span className="hidden rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-semibold text-white sm:inline-flex">
                   Новий
                 </span>
               )}

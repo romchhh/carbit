@@ -102,34 +102,40 @@ export function DashboardTopNav() {
 
   return (
     <header className="mb-4 hidden shrink-0 lg:block">
-      <div className="rounded-[22px] border border-border/50 bg-white px-4 py-3 shadow-island">
-        <div className="relative flex items-center justify-between gap-4">
-          <Link href="/app/dashboard" className="relative z-10 flex shrink-0 items-center pr-1">
+      <div className="rounded-[22px] border border-border/50 bg-white px-3 py-3 shadow-island xl:px-4">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 xl:gap-3">
+          <Link href="/app/dashboard" className="flex shrink-0 items-center">
             <CarbitLogo variant="full" height={28} />
           </Link>
 
           <nav
-            className="absolute left-1/2 top-1/2 z-0 flex max-w-[min(100%,52rem)] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-1.5 overflow-x-auto px-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="flex min-w-0 items-center justify-center gap-1 overflow-x-auto px-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:gap-1.5"
             aria-label="Навігація кабінету"
           >
-            {mainNav.map(({ href, icon: Icon, label, badgeKey, badgeAccent, tourId }) => {
+            {mainNav.map(({ href, icon: Icon, label, shortLabel, badgeKey, badgeAccent, tourId }) => {
               const active = isActive(href);
               const badge = badgeKey ? badges[badgeKey] : 0;
+              const text = shortLabel || label;
               return (
                 <Link
                   key={href}
                   href={href}
                   data-tour={tourId}
+                  title={label}
+                  aria-label={label}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-2 text-[12px] font-semibold transition-colors xl:px-3.5 xl:text-[13px]",
+                    "inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-2 text-[12px] font-semibold transition-colors xl:gap-1.5 xl:px-3 xl:text-[13px]",
                     active
                       ? "border-emerald/35 bg-emerald/12 text-emerald-dark shadow-sm"
                       : "border-border/70 bg-white text-ink/80 hover:border-emerald/25 hover:bg-surface hover:text-ink",
                   )}
                 >
                   <Icon size={15} className={active ? "text-emerald-dark" : "text-ink/70"} />
-                  <span className="whitespace-nowrap">{label}</span>
+                  <span className="whitespace-nowrap">
+                    <span className="xl:hidden">{text}</span>
+                    <span className="hidden xl:inline">{label}</span>
+                  </span>
                   {badge > 0 && (
                     <span
                       className={cn(
@@ -151,22 +157,24 @@ export function DashboardTopNav() {
                   key={href}
                   href={href}
                   data-tour={tourId}
+                  title={label}
+                  aria-label={label}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-2 text-[12px] font-medium transition-colors xl:px-3",
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-2 text-[12px] font-medium transition-colors",
                     active
                       ? "border-border bg-surface font-semibold text-ink shadow-sm"
                       : "border-border/60 bg-white text-muted hover:border-border hover:bg-surface hover:text-ink",
                   )}
                 >
                   <Icon size={14} />
-                  <span className="hidden whitespace-nowrap xl:inline">{label}</span>
+                  <span className="hidden whitespace-nowrap 2xl:inline">{label}</span>
                 </Link>
               );
             })}
           </nav>
 
-          <div className="relative z-10 flex shrink-0 items-center gap-1.5 pl-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <HeaderIconLink
               href="/app/notifications"
               label="Сповіщення"

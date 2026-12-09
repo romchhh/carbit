@@ -130,7 +130,7 @@ export function PricingPlans({
             {(popular || current) && (
               <span
                 className={cn(
-                  "absolute left-1/2 -translate-x-1/2 rounded-full bg-emerald font-bold uppercase tracking-wider text-white shadow-lg shadow-emerald/30",
+                  "absolute left-1/2 -translate-x-1/2 rounded-full bg-emerald font-semibold text-white",
                   isCabinet || !isHome ? "-top-3.5 px-4 py-1.5 text-[11px]" : "-top-3.5 px-3 py-1 text-[10px]",
                 )}
               >

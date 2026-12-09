@@ -220,7 +220,7 @@ function ComparePageInner() {
 
       {user && saved.length > 0 && (
         <AppSection className="mb-4 !py-3">
-          <p className="text-[12px] font-bold uppercase tracking-wide text-muted">Збережені списки</p>
+          <p className="text-[13px] font-medium text-muted">Збережені списки</p>
           <ul className="mt-2 flex flex-wrap gap-2">
             {saved.map(item => (
               <li key={item.id} className="flex items-center gap-1 rounded-full border border-border bg-white pl-3 pr-1 py-1">

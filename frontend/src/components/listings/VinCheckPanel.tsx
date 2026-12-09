@@ -71,7 +71,7 @@ function Fact({ label, value }: { label: string; value?: string | number | null 
   if (value === null || value === undefined || value === "") return null;
   return (
     <div>
-      <dt className="text-[11px] font-medium uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-[12px] font-medium text-muted">{label}</dt>
       <dd className="mt-0.5 text-[14px] font-semibold text-ink">{value}</dd>
     </div>
   );
@@ -382,7 +382,7 @@ export function VinCheckPanel({
                           )}
                         </div>
                         {op.operation_group_ua && (
-                          <p className="mt-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+                          <p className="mt-1 text-[12px] font-medium text-muted">
                             {op.operation_group_ua}
                           </p>
                         )}

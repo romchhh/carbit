@@ -93,7 +93,7 @@ export function AppShellHeader({ className }: Props) {
 
             {planOpen && (
               <div className="absolute right-0 top-full z-50 mt-2 w-56 overflow-hidden rounded-2xl border border-border/70 bg-white p-3 shadow-card">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">
+                <div className="text-[12px] font-medium text-muted">
                   Підписка
                 </div>
                 <div className="mt-1 text-[15px] font-bold text-ink">{planFull}</div>

@@ -133,7 +133,7 @@ export default function VinCheckPage() {
     >
       <AppSection className="mb-4">
         <form onSubmit={onSubmit} className="space-y-3">
-          <label className="block text-[12px] font-semibold uppercase tracking-wide text-muted">
+          <label className="block text-[13px] font-medium text-muted">
             VIN-код
           </label>
           <div className="flex flex-col gap-2 sm:flex-row">

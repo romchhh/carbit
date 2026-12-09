@@ -202,8 +202,8 @@ function ActiveSummary({
   if (chips.length === 0) return null;
 
   return (
-    <div className="rounded-xl border border-emerald/20 bg-emerald/[0.04] px-3 py-2.5">
-      <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-emerald-dark/80">
+    <div className="rounded-xl border border-border bg-surface/50 px-3 py-2.5">
+      <div className="mb-2 text-[12px] font-medium text-muted">
         Активні фільтри · {chips.length}
       </div>
       <div className="flex flex-wrap gap-1.5">

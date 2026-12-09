@@ -94,13 +94,13 @@ export function MonitorSearchCard({
             <div className="text-right">
               <div
                 className={cn(
-                  "text-[20px] font-black leading-none tabular-nums",
+                  "text-[20px] font-semibold leading-none tabular-nums",
                   s.is_active ? "text-emerald-dark" : "text-muted",
                 )}
               >
                 {s.total_count}
               </div>
-              <div className="text-[9px] uppercase tracking-wide text-muted">авто</div>
+              <div className="text-[11px] text-muted">авто</div>
             </div>
           </div>
 
@@ -167,15 +167,13 @@ export function MonitorSearchCard({
             <div className="shrink-0 text-right">
               <div
                 className={cn(
-                  "text-[18px] font-black leading-none tabular-nums sm:text-[22px] lg:text-[28px]",
+                  "text-[18px] font-semibold leading-none tabular-nums sm:text-[22px] lg:text-[28px]",
                   s.is_active ? "text-emerald-dark" : "text-muted",
                 )}
               >
                 {s.total_count}
               </div>
-              <div className="mt-0.5 text-[9px] uppercase tracking-wide text-muted sm:text-[10px] lg:mt-1 lg:text-[11px]">
-                авто
-              </div>
+              <div className="mt-0.5 text-[11px] text-muted lg:mt-1">авто</div>
             </div>
           </div>
 

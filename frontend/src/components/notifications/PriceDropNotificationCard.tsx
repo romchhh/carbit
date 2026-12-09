@@ -30,7 +30,7 @@ export function PriceDropNotificationCard({
   return (
     <div className={cn("relative", className)}>
       <div className="mb-1.5 flex flex-wrap items-center gap-2 px-1 text-[11px] text-muted lg:mb-2 lg:text-[13px]">
-        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-700">
+        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
           Зниження ціни
         </span>
         {notification.sent_telegram ? (
