@@ -129,6 +129,27 @@ def test_auction_timing_phase():
     assert listing_matches_timing(ended, "ended", now=now) is True
     assert listing_matches_timing(ended, None, now=now) is True
 
+    # IAAI: лот з датою «сьогодні» (вже після live-вікна) лишається в «ще будуть».
+    iaai_today = _lot(
+        id="iaai_today-SID",
+        source="iaai",
+        source_data={
+            "odometer_miles": 30000,
+            "current_bid": 4100,
+            "acv": 12000,
+            "damage": "Side",
+            "auction_datetime": datetime(2026, 12, 9, 8, 0, tzinfo=timezone.utc).isoformat(),
+        },
+    )
+    assert listing_matches_timing(iaai_today, "upcoming", now=now) is True
+
+    from app.services.auctions.timing import copart_auction_date_solr_range
+
+    assert copart_auction_date_solr_range("upcoming", now=now) == (
+        "auction_date_utc:[2026-12-09T15:00:00Z TO *]"
+    )
+    assert copart_auction_date_solr_range(None, now=now) is None
+
 
 def test_search_filters_to_auction_timing():
     auction = search_filters_to_auction(

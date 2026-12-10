@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -20,6 +21,11 @@ from app.services.search.http_proxy import (
 )
 
 logger = logging.getLogger(__name__)
+
+_ENRICH_CACHE_TTL_SEC = 8 * 60.0
+_enrich_cache: dict[str, tuple[float, ListingOut]] = {}
+_COPART_ATTEMPTS = 4
+_IAAI_ATTEMPTS = 3
 
 
 def _inventory_id_from_listing(listing_id: str, source_data: dict[str, Any] | None) -> str | None:
@@ -43,11 +49,11 @@ def _copart_lot_number(listing: ListingOut) -> str | None:
 
 
 def _vin_quality(vin: str | None) -> int:
-    """Більше = краще (менше зірочок / довше)."""
+    """Більше = краще. Порожній = -1; будь-який непустий ≥ 0 (маски теж кращі за відсутність)."""
     text = (vin or "").strip().upper()
     if not text:
         return -1
-    return len(text) - text.count("*") * 3
+    return max(0, len(text) - text.count("*") * 2)
 
 
 def _as_positive(value: Any) -> float | None:
@@ -68,6 +74,23 @@ def _pick_vin(*candidates: str | None) -> str | None:
             best = text
             best_q = q
     return best
+
+
+def _cache_get(listing_id: str) -> ListingOut | None:
+    hit = _enrich_cache.get(listing_id)
+    if not hit:
+        return None
+    ts, cached = hit
+    if time.monotonic() - ts > _ENRICH_CACHE_TTL_SEC:
+        _enrich_cache.pop(listing_id, None)
+        return None
+    return cached
+
+
+def _cache_put(listing: ListingOut) -> None:
+    sd = listing.source_data if isinstance(listing.source_data, dict) else {}
+    if sd.get("details_enriched") or sd.get("gallery_enriched"):
+        _enrich_cache[listing.id] = (time.monotonic(), listing)
 
 
 def _merge_listing(base: ListingOut, enriched: ListingOut) -> ListingOut:
@@ -127,13 +150,26 @@ def _merge_listing(base: ListingOut, enriched: ListingOut) -> ListingOut:
     return ListingOut.model_validate(payload)
 
 
+def _mark_enriched(
+    listing: ListingOut,
+    *,
+    details: bool,
+    gallery: bool,
+) -> ListingOut:
+    sd = dict(listing.source_data or {})
+    if details:
+        sd["details_enriched"] = True
+    if gallery:
+        sd["gallery_enriched"] = True
+    return listing.model_copy(update={"source_data": sd})
+
+
 async def _enrich_iaai(listing: ListingOut) -> ListingOut:
     sd = listing.source_data if isinstance(listing.source_data, dict) else {}
     inventory_id = _inventory_id_from_listing(listing.id, sd)
     if not inventory_id:
         return listing
 
-    proxy = await resolve_auction_proxy_url(sticky=True)
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -150,31 +186,51 @@ async def _enrich_iaai(listing: ListingOut) -> ListingOut:
             headers=headers,
             follow_redirects=True,
             trust_env=False,
+            timeout=httpx.Timeout(22.0, connect=8.0),
             **httpx_proxy_kwargs(p),
         ) as client:
-            # Короткий warmup достатній для cookies; деталі — окремий GET.
+            # Короткий warmup для cookies; не валимо enrich, якщо homepage тупить.
             try:
-                await client.get(iaai_mod.BASE, timeout=8.0)
+                await client.get(iaai_mod.BASE, timeout=5.0)
             except Exception:
                 pass
-            return await iaai_mod.fetch_detail(client, inventory_id, timeout=25.0)
+            return await iaai_mod.fetch_detail(client, inventory_id, timeout=18.0)
 
     detail: dict[str, Any] | None = None
-    try:
-        detail = await _fetch(proxy)
-    except Exception as exc:
-        logger.warning("IAAI enrich failed id=%s: %s", inventory_id, exc)
-        if proxy and is_proxy_tunnel_failure(exc):
-            invalidate_sticky_proxy(country=auction_proxy_country())
-            try:
-                detail = await _fetch(await resolve_auction_proxy_url(sticky=True))
-            except Exception as retry_exc:
-                logger.warning("IAAI enrich retry failed id=%s: %s", inventory_id, retry_exc)
-                return listing
-        else:
-            return listing
+    last_err: str | None = None
+    for attempt in range(_IAAI_ATTEMPTS):
+        proxy = await resolve_auction_proxy_url(sticky=True, slot="iaai")
+        try:
+            detail = await _fetch(proxy)
+        except Exception as exc:
+            last_err = str(exc)
+            logger.warning(
+                "IAAI enrich failed id=%s attempt=%s: %s",
+                inventory_id,
+                attempt + 1,
+                exc,
+            )
+            detail = None
+            if proxy:
+                invalidate_sticky_proxy(country=auction_proxy_country(), slot="iaai")
+            continue
+
+        if detail and not detail.get("error"):
+            break
+        last_err = str((detail or {}).get("error") or "iaai_empty")
+        logger.warning(
+            "IAAI enrich empty id=%s attempt=%s err=%s",
+            inventory_id,
+            attempt + 1,
+            last_err,
+        )
+        if proxy:
+            invalidate_sticky_proxy(country=auction_proxy_country(), slot="iaai")
+        detail = None
 
     if not detail or detail.get("error"):
+        if last_err:
+            logger.warning("IAAI enrich gave up id=%s: %s", inventory_id, last_err)
         return listing
 
     lot = {
@@ -194,19 +250,21 @@ async def _enrich_iaai(listing: ListingOut) -> ListingOut:
         "acv": detail.get("acv") or sd.get("acv"),
         "photo": detail.get("photo"),
         "url": listing.url,
-        "auction_datetime": sd.get("auction_datetime"),
-        "run_and_drive": sd.get("run_and_drive"),
-        "keys": sd.get("keys"),
+        "auction_datetime": detail.get("auction_datetime") or sd.get("auction_datetime"),
+        "run_and_drive": detail.get("run_and_drive")
+        if detail.get("run_and_drive") is not None
+        else sd.get("run_and_drive"),
+        "keys": detail.get("keys") if detail.get("keys") is not None else sd.get("keys"),
         "detail": detail,
     }
     mapped = iaai_lot_to_listing(lot)
     if not mapped:
         return listing
     merged = _merge_listing(listing, mapped)
-    sd_out = dict(merged.source_data or {})
-    sd_out["details_enriched"] = True
-    sd_out["gallery_enriched"] = bool(merged.images) and len(merged.images or []) > 1
-    return merged.model_copy(update={"source_data": sd_out})
+    gallery_ok = bool(merged.images) and len(merged.images or []) > 1
+    out = _mark_enriched(merged, details=True, gallery=gallery_ok)
+    _cache_put(out)
+    return out
 
 
 async def _enrich_copart(listing: ListingOut) -> ListingOut:
@@ -214,20 +272,43 @@ async def _enrich_copart(listing: ListingOut) -> ListingOut:
     if not lot_no:
         return listing
 
-    proxy = await resolve_auction_proxy_url(sticky=True)
-    images, details, err = await copart_mod.fetch_lot_enrichment(lot_no, proxy=proxy)
-    should_retry = bool(
-        proxy
-        and (
-            (err and is_proxy_tunnel_failure(err))
-            or (err and err.startswith("copart_http_"))
-            or (not images and not details and err)
+    best_images: list[str] = []
+    best_details: dict[str, Any] | None = None
+    last_err: str | None = None
+
+    for attempt in range(_COPART_ATTEMPTS):
+        proxy = await resolve_auction_proxy_url(sticky=True, slot="copart")
+        images, details, err = await copart_mod.fetch_lot_enrichment(lot_no, proxy=proxy)
+        if isinstance(details, dict) and details:
+            best_details = details
+        if images and len(images) > len(best_images):
+            best_images = images
+
+        if best_details and best_images:
+            break
+
+        last_err = err or ("copart_partial" if (best_details or best_images) else "copart_empty")
+        if not images and not details:
+            logger.warning(
+                "Copart enrich empty lot=%s attempt=%s err=%s",
+                lot_no,
+                attempt + 1,
+                last_err,
+            )
+        should_rotate = bool(
+            proxy
+            and (
+                err
+                or is_proxy_tunnel_failure(last_err)
+                or str(last_err).startswith("copart_")
+                or not (best_details and best_images)
+            )
         )
-    )
-    if should_retry:
-        invalidate_sticky_proxy(country=auction_proxy_country())
-        proxy2 = await resolve_auction_proxy_url(sticky=True)
-        images, details, err = await copart_mod.fetch_lot_enrichment(lot_no, proxy=proxy2)
+        if should_rotate and attempt + 1 < _COPART_ATTEMPTS:
+            invalidate_sticky_proxy(country=auction_proxy_country(), slot="copart")
+
+    images = best_images
+    details = best_details
 
     mapped: ListingOut | None = None
     if isinstance(details, dict) and details:
@@ -240,26 +321,37 @@ async def _enrich_copart(listing: ListingOut) -> ListingOut:
         if images:
             mapped = mapped.model_copy(update={"images": images or mapped.images})
         merged = _merge_listing(listing, mapped)
-        sd = dict(merged.source_data or {})
-        sd["gallery_enriched"] = bool(images)
-        sd["details_enriched"] = True
-        return merged.model_copy(update={"source_data": sd})
+        out = _mark_enriched(
+            merged,
+            details=True,
+            gallery=bool(images) or len(merged.images or []) > 1,
+        )
+        _cache_put(out)
+        return out
 
     if not images:
+        if last_err:
+            logger.warning("Copart enrich gave up lot=%s: %s", lot_no, last_err)
         return listing
 
     sd = dict(listing.source_data or {})
-    sd["gallery_enriched"] = True
     payload = listing.model_dump()
     payload["images"] = images
-    payload["source_data"] = sd
-    return ListingOut.model_validate(payload)
+    payload["source_data"] = {**sd, "gallery_enriched": True}
+    out = ListingOut.model_validate(payload)
+    _cache_put(out)
+    return out
 
 
 async def enrich_auction_listing(listing: ListingOut) -> ListingOut:
     source = (listing.source or "").strip().lower()
+    if source not in {"iaai", "copart"}:
+        return listing
+
+    cached = _cache_get(listing.id)
+    if cached is not None:
+        return _merge_listing(listing, cached)
+
     if source == "iaai":
         return await _enrich_iaai(listing)
-    if source == "copart":
-        return await _enrich_copart(listing)
-    return listing
+    return await _enrich_copart(listing)

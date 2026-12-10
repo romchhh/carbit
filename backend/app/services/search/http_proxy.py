@@ -91,19 +91,44 @@ def proxy_configured() -> bool:
     return bool(_explicit_proxy_url() or _webshare_api_key())
 
 
-def invalidate_sticky_proxy(*, country: str | None = None) -> None:
+def _sticky_cache_key(country: str, slot: str | None = None) -> str:
+    base = _normalize_country(country)
+    tag = (slot or "").strip().lower()
+    return f"{base}:{tag}" if tag else base
+
+
+def invalidate_sticky_proxy(
+    *,
+    country: str | None = None,
+    slot: str | None = None,
+) -> None:
     """Мертвий sticky IP у cooldown; список Webshare лишаємо в кеші (швидка ротація)."""
-    key = _normalize_country(country) if country else None
-    if key:
+    if country and slot:
+        key = _sticky_cache_key(country, slot)
         last = _last_sticky_url.get(key)
         if last:
             _mark_dead(last)
         _sticky_cache.pop(key, None)
         return
+    if country:
+        prefix = _normalize_country(country)
+        keys = [
+            k
+            for k in set(_sticky_cache) | set(_last_sticky_url)
+            if k == prefix or k.startswith(f"{prefix}:")
+        ]
+        for key in keys:
+            last = _last_sticky_url.get(key)
+            if last:
+                _mark_dead(last)
+            _sticky_cache.pop(key, None)
+            _last_sticky_url.pop(key, None)
+        return
     for sticky_key, last in list(_last_sticky_url.items()):
         if last:
             _mark_dead(last)
         _sticky_cache.pop(sticky_key, None)
+    _last_sticky_url.clear()
 
 
 def is_proxy_tunnel_failure(exc: BaseException | str) -> bool:
@@ -229,8 +254,16 @@ async def resolve_search_proxy_url(
     )
 
 
-async def resolve_auction_proxy_url(*, sticky: bool = True) -> str | None:
-    """Проксі для Copart/IAAI: окремий URL або Webshare з країною US (не UA)."""
+async def resolve_auction_proxy_url(
+    *,
+    sticky: bool = True,
+    slot: str | None = None,
+) -> str | None:
+    """Проксі для Copart/IAAI: окремий URL або Webshare з країною US (не UA).
+
+    slot розводить sticky IP між джерелами (copart/iaai), щоб паралельний
+    пошук не валив IAAI через один і той самий вузол.
+    """
     auction_explicit = _auction_explicit_proxy_url()
     if auction_explicit:
         return auction_explicit
@@ -246,17 +279,24 @@ async def resolve_auction_proxy_url(*, sticky: bool = True) -> str | None:
     return await _resolve_webshare_proxy(
         sticky=sticky,
         country=_auction_country_code(),
+        slot=slot,
     )
 
 
-async def _resolve_webshare_proxy(*, sticky: bool, country: str) -> str | None:
+async def _resolve_webshare_proxy(
+    *,
+    sticky: bool,
+    country: str,
+    slot: str | None = None,
+) -> str | None:
     country_key = _normalize_country(country)
+    cache_key = _sticky_cache_key(country_key, slot)
     blocked = _cooldown_set()
     if sticky:
-        cached = _cache_get(_sticky_cache.get(country_key), _STICKY_TTL_SECONDS)
+        cached = _cache_get(_sticky_cache.get(cache_key), _STICKY_TTL_SECONDS)
         if cached and cached not in blocked:
             return cached
-        last = _last_sticky_url.get(country_key)
+        last = _last_sticky_url.get(cache_key)
         if last:
             blocked.add(last)
 
@@ -270,9 +310,10 @@ async def _resolve_webshare_proxy(*, sticky: bool, country: str) -> str | None:
         if chosen:
             live = sum(1 for item in urls if item not in blocked)
             logger.debug(
-                "Webshare direct proxy %s country=%s live=%s/%s",
+                "Webshare direct proxy %s country=%s slot=%s live=%s/%s",
                 redact_proxy_url(chosen),
                 country_key.upper(),
+                (slot or "-"),
                 live,
                 len(urls),
             )
@@ -292,8 +333,8 @@ async def _resolve_webshare_proxy(*, sticky: bool, country: str) -> str | None:
                 parsed.port or 80,
             )
     if sticky and chosen:
-        _sticky_cache[country_key] = (time.monotonic(), chosen)
-        _last_sticky_url[country_key] = chosen
+        _sticky_cache[cache_key] = (time.monotonic(), chosen)
+        _last_sticky_url[cache_key] = chosen
     return chosen
 
 

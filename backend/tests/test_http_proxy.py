@@ -312,6 +312,49 @@ def test_auction_proxy_defaults_to_webshare_country():
     asyncio.run(run())
 
 
+def test_auction_proxy_slots_keep_separate_sticky():
+    async def run():
+        payload = {
+            "results": [
+                {
+                    "valid": True,
+                    "proxy_address": "1.1.1.1",
+                    "port": 1000,
+                    "username": "demo",
+                    "password": "secret",
+                    "country_code": "UA",
+                },
+                {
+                    "valid": True,
+                    "proxy_address": "2.2.2.2",
+                    "port": 2000,
+                    "username": "demo",
+                    "password": "secret",
+                    "country_code": "UA",
+                },
+            ]
+        }
+        with (
+            patch.object(http_proxy.settings, "SEARCH_PROXY_URL", ""),
+            patch.object(http_proxy.settings, "OLX_PROXY_URL", ""),
+            patch.object(http_proxy.settings, "AUCTION_PROXY_URL", ""),
+            patch.object(http_proxy.settings, "WEBSHARE_API_KEY", "token"),
+            patch.object(http_proxy.settings, "WEBSHARE_PROXY_COUNTRY", "UA"),
+            patch.object(http_proxy.settings, "AUCTION_PROXY_COUNTRY", "UA"),
+            patch.object(http_proxy.settings, "WEBSHARE_PROXY_MODE", "direct"),
+            patch.object(http_proxy, "_webshare_json", new=AsyncMock(return_value=payload)),
+        ):
+            a = await http_proxy.resolve_auction_proxy_url(sticky=True, slot="copart")
+            b = await http_proxy.resolve_auction_proxy_url(sticky=True, slot="iaai")
+            http_proxy.invalidate_sticky_proxy(country="ua", slot="iaai")
+            a2 = await http_proxy.resolve_auction_proxy_url(sticky=True, slot="copart")
+        assert a == a2
+        assert "ua:copart" in http_proxy._sticky_cache
+        assert "ua:iaai" not in http_proxy._sticky_cache
+
+    asyncio.run(run())
+
+
 def test_invalidate_sticky_creates_new_session():
     async def run():
         with (

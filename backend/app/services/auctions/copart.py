@@ -43,8 +43,10 @@ def build_filter(
     exclude_damages: list[str] | None = None,
     acv_from: int | None = None,
     acv_to: int | None = None,
+    auction_timing: str | None = None,
 ) -> dict[str, list[str]]:
     from app.services.auctions.damage import build_copart_damage_expr
+    from app.services.auctions.timing import copart_auction_date_solr_range
 
     flt: dict[str, list[str]] = {}
     if makes:
@@ -67,6 +69,10 @@ def build_filter(
     if acv_rng:
         # Перевірений facet: lot_plug_acv
         flt["ACV"] = [f"lot_plug_acv:{acv_rng}"]
+    date_expr = copart_auction_date_solr_range(auction_timing)
+    if date_expr:
+        # Без цього «ще будуть» починається лише з ~60-ї сторінки минулих лотів.
+        flt["AUCTION_DATE_UTC"] = [date_expr]
     return flt
 
 
@@ -157,6 +163,7 @@ async def search_lots(
     exclude_damages: list[str] | None = None,
     acv_from: int | None = None,
     acv_to: int | None = None,
+    auction_timing: str | None = None,
     page: int = 0,
     page_size: int = 20,
 ) -> tuple[list[dict[str, Any]], int | None, str | None]:
@@ -170,14 +177,15 @@ async def search_lots(
         exclude_damages=exclude_damages,
         acv_from=acv_from,
         acv_to=acv_to,
+        auction_timing=auction_timing,
     )
-    proxy = await resolve_auction_proxy_url(sticky=True)
+    proxy = await resolve_auction_proxy_url(sticky=True, slot="copart")
     lots, total, err = await search_page(
         flt=flt, page=page, page_size=page_size, proxy=proxy, keyword=keyword
     )
     if err and proxy:
-        invalidate_sticky_proxy(country=auction_proxy_country())
-        proxy2 = await resolve_auction_proxy_url(sticky=True)
+        invalidate_sticky_proxy(country=auction_proxy_country(), slot="copart")
+        proxy2 = await resolve_auction_proxy_url(sticky=True, slot="copart")
         lots, total, err = await search_page(
             flt=flt,
             page=page,
@@ -268,9 +276,29 @@ def _copart_headers(lot_no: str) -> dict[str, str]:
     }
 
 
-def _parse_lot_details_response(r: httpx.Response) -> dict[str, Any] | None:
+def _response_looks_blocked(r: httpx.Response) -> bool:
+    """Incapsula часто віддає 200 text/html замість JSON."""
+    if r.status_code in (401, 403, 429, 503):
+        return True
     ctype = (r.headers.get("content-type") or "").lower()
-    if r.status_code != 200 or "json" not in ctype:
+    if "json" in ctype:
+        return False
+    sample = (r.text or "")[:800].lower()
+    return any(
+        marker in sample
+        for marker in (
+            "incapsula",
+            "_incapsula_resource",
+            "cdn-cgi",
+            "<html",
+            "access denied",
+            "just a moment",
+        )
+    )
+
+
+def _parse_lot_details_response(r: httpx.Response) -> dict[str, Any] | None:
+    if r.status_code != 200 or _response_looks_blocked(r):
         return None
     try:
         data = r.json()
@@ -280,6 +308,15 @@ def _parse_lot_details_response(r: httpx.Response) -> dict[str, Any] | None:
         return None
     details = ((data.get("data") or {}).get("lotDetails")) or None
     return details if isinstance(details, dict) else None
+
+
+def _parse_lot_images_response(r: httpx.Response) -> list[str]:
+    if r.status_code != 200 or _response_looks_blocked(r):
+        return []
+    try:
+        return _image_urls_from_lot_images_payload(r.json())
+    except Exception:
+        return []
 
 
 async def fetch_lot_enrichment(
@@ -303,34 +340,40 @@ async def fetch_lot_enrichment(
             headers=_copart_headers(lot_no),
             follow_redirects=True,
             trust_env=False,
+            timeout=httpx.Timeout(20.0, connect=8.0),
             **httpx_proxy_kwargs(proxy),
         ) as client:
-            await _prime_session(client, timeout=12.0)
+            await _prime_session(client, timeout=8.0)
             details_r, images_r = await asyncio.gather(
-                client.get(details_url, timeout=20.0),
-                client.get(images_url, timeout=20.0),
+                client.get(details_url),
+                client.get(images_url),
             )
+            details = _parse_lot_details_response(details_r)
+            images = _parse_lot_images_response(images_r)
+            # Паралельний GET інколи ловить challenge лише на одному URL —
+            # добиваємо відсутню половину тим самим session/cookies.
+            if details and not images:
+                images_r = await client.get(images_url)
+                images = _parse_lot_images_response(images_r)
+            elif images and not details:
+                details_r = await client.get(details_url)
+                details = _parse_lot_details_response(details_r)
     except Exception as exc:
         logger.warning("Copart lot enrich failed lot=%s: %s", lot_no, exc)
         return [], None, str(exc)
 
-    details = _parse_lot_details_response(details_r)
-    images: list[str] = []
-    ctype = (images_r.headers.get("content-type") or "").lower()
-    if images_r.status_code == 200 and "json" in ctype:
-        try:
-            images = _image_urls_from_lot_images_payload(images_r.json())
-        except Exception:
-            images = []
-
-    blocked = details_r.status_code in (401, 403, 429, 503) or images_r.status_code in (
+    blocked = _response_looks_blocked(details_r) or _response_looks_blocked(images_r)
+    if blocked and not (details and images):
+        return images, details, "copart_incapsula"
+    if details_r.status_code in (401, 403, 429, 503) or images_r.status_code in (
         401,
         403,
         429,
         503,
-    )
-    if blocked:
+    ):
         return images, details, f"copart_http_{details_r.status_code}/{images_r.status_code}"
+    if not details and not images:
+        return [], None, "copart_empty"
     return images, details, None
 
 

@@ -22,7 +22,9 @@ from app.services.search.http_proxy import (
 logger = logging.getLogger(__name__)
 
 BASE = "https://www.iaai.com"
-SEARCH_URL = f"{BASE}/Search"
+# Старий POST /Search з ~грудня 2026 віддає порожній shell (total=0).
+SEARCH_URL = f"{BASE}/Search/GetSearchResults"
+SEARCH_WARMUP_URL = f"{BASE}/Search?Keyword=*"
 IMG_BASE = "https://vis.iaai.com/resizer"
 PAGE_SIZE_ALLOWED = {25, 50, 100}
 
@@ -276,15 +278,27 @@ def parse_search_row(row) -> dict[str, Any] | None:
     }
 
 
-def _parse_lots_html(html: str) -> tuple[list[dict[str, Any]], int | None]:
-    soup = BeautifulSoup(html, "html.parser")
-    total = None
+def _parse_result_total(soup: BeautifulSoup) -> int | None:
     rc = soup.find("input", {"name": "ResultCount"})
     if rc and rc.get("value"):
         try:
-            total = int(rc["value"])
+            return int(str(rc["value"]).replace(",", "").strip())
         except ValueError:
             pass
+    el = soup.select_one("#TotalVehicleAmount")
+    if el:
+        digits = re.sub(r"[^\d]", "", el.get_text(" ", strip=True) or "")
+        if digits:
+            try:
+                return int(digits)
+            except ValueError:
+                pass
+    return None
+
+
+def _parse_lots_html(html: str) -> tuple[list[dict[str, Any]], int | None]:
+    soup = BeautifulSoup(html, "html.parser")
+    total = _parse_result_total(soup)
 
     lots: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -312,6 +326,22 @@ async def fetch_detail(
     r = await client.get(f"{BASE}/VehicleDetail/{inventory_id}", timeout=timeout)
     if r.status_code != 200:
         return {"error": f"HTTP {r.status_code}"}
+
+    sample = (r.text or "")[:1200].lower()
+    if (
+        "productdetailsvm" not in sample
+        and any(
+            marker in sample
+            for marker in (
+                "incapsula",
+                "_incapsula_resource",
+                "cdn-cgi",
+                "access denied",
+                "just a moment",
+            )
+        )
+    ):
+        return {"error": "iaai_incapsula"}
 
     soup = BeautifulSoup(r.text, "html.parser")
     script = soup.find("script", id="ProductDetailsVM")
@@ -424,9 +454,43 @@ def _money_range(lo: int | None, hi: int | None) -> dict[str, int] | None:
     return out or None
 
 
+def _search_get_url(
+    *,
+    makes: list[str] | None = None,
+    models: list[str] | None = None,
+    keyword: str | None = None,
+    prefer_live_auctions: bool = True,
+) -> str:
+    """GET /Search — POST body зараз ігнорується (Incapsula/кеш), фільтри лише в query."""
+    from urllib.parse import urlencode
+
+    params: list[tuple[str, str]] = []
+    q = (keyword or "").strip()
+    if not q:
+        for make in makes or []:
+            if make and make.strip():
+                q = make.strip()
+                break
+    if not q:
+        for model in models or []:
+            if model and model.strip():
+                q = model.strip()
+                break
+    if q:
+        params.append(("Keyword", q))
+    if prefer_live_auctions and not q:
+        # Без Keyword=* (віддає 0). Live Auctions — робочий browse з датами торгів.
+        params.append(("queryFilterValue", "Live Auctions"))
+        params.append(("queryFilterGroup", "AuctionType"))
+    if not params:
+        params.append(("queryFilterValue", "Live Auctions"))
+        params.append(("queryFilterGroup", "AuctionType"))
+    return f"{BASE}/Search?{urlencode(params)}"
+
+
 async def search_page(
     *,
-    searches: list[dict[str, Any]],
+    searches: list[dict[str, Any]] | None = None,
     page: int = 1,
     page_size: int = 25,
     proxy: str | None = None,
@@ -434,38 +498,20 @@ async def search_page(
     acv_to: int | None = None,
     bid_from: int | None = None,
     bid_to: int | None = None,
+    makes: list[str] | None = None,
+    models: list[str] | None = None,
+    keyword: str | None = None,
 ) -> tuple[list[dict[str, Any]], int | None, str | None]:
-    size = page_size if page_size in PAGE_SIZE_ALLOWED else 25
-    payload = {
-        "Searches": searches,
-        "ZipCode": "",
-        "miles": 0,
-        "PageSize": size,
-        "CurrentPage": max(1, page),
-        "Sort": [
-            {
-                "IsGeoSort": False,
-                "SortField": "AuctionDateTime",
-                "IsDescending": False,
-            }
-        ],
-        "ShowRecommendations": False,
-        "SaleStatusFilters": [{"SaleStatus": 1, "IsSelected": True}],
-        "BidStatusFilters": [{"BidStatus": 6, "IsSelected": True}],
-        "PriceRange": _money_range(acv_from, acv_to),
-        "BidRange": _money_range(bid_from, bid_to),
-    }
+    del page, page_size, acv_from, acv_to, bid_from, bid_to, searches  # GET не пагінує надійно
+    url = _search_get_url(makes=makes, models=models, keyword=keyword)
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
             "AppleWebKit/537.36 (KHTML, like Gecko) "
             "Chrome/131.0.0.0 Safari/537.36"
         ),
-        "Accept": "application/json, text/html, */*",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
-        "Origin": BASE,
-        "Referer": f"{BASE}/Search",
-        "Content-Type": "application/json",
     }
     try:
         async with httpx.AsyncClient(
@@ -474,12 +520,7 @@ async def search_page(
             trust_env=False,
             **httpx_proxy_kwargs(proxy),
         ) as client:
-            await client.get(BASE, timeout=30.0)
-            r = await client.post(
-                f"{SEARCH_URL}?c={int(time.time() * 1000)}",
-                content=json.dumps(payload),
-                timeout=45.0,
-            )
+            r = await client.get(url, timeout=45.0)
     except Exception as exc:
         logger.warning("IAAI search failed: %s", exc)
         return [], None, f"iaai_request: {exc}"
@@ -491,6 +532,9 @@ async def search_page(
         return [], None, "iaai_error_page"
 
     lots, total = _parse_lots_html(html)
+    if not lots and (total or 0) == 0:
+        logger.warning("IAAI search returned empty shell url=%s", url)
+        return [], None, "iaai_empty_results"
     return lots, total, None
 
 
@@ -510,17 +554,9 @@ async def search_lots(
     page_size: int = 25,
     fetch_details: int = 0,
 ) -> tuple[list[dict[str, Any]], int | None, str | None]:
-    searches = build_searches(
-        makes=makes,
-        models=models,
-        year_from=year_from,
-        year_to=year_to,
-        max_odometer=max_odometer,
-        keyword=keyword,
-    )
-    proxy = await resolve_auction_proxy_url(sticky=True)
+    del year_from, year_to, max_odometer  # клієнтський пост-фільтр у service/match
+    proxy = await resolve_auction_proxy_url(sticky=True, slot="iaai")
     lots, total, err = await search_page(
-        searches=searches,
         page=page,
         page_size=page_size,
         proxy=proxy,
@@ -528,12 +564,14 @@ async def search_lots(
         acv_to=acv_to,
         bid_from=bid_from,
         bid_to=bid_to,
+        makes=makes,
+        models=models,
+        keyword=keyword,
     )
     if err and proxy:
-        invalidate_sticky_proxy(country=auction_proxy_country())
-        proxy2 = await resolve_auction_proxy_url(sticky=True)
+        invalidate_sticky_proxy(country=auction_proxy_country(), slot="iaai")
+        proxy2 = await resolve_auction_proxy_url(sticky=True, slot="iaai")
         lots, total, err = await search_page(
-            searches=searches,
             page=page,
             page_size=page_size,
             proxy=proxy2,
@@ -541,10 +579,14 @@ async def search_lots(
             acv_to=acv_to,
             bid_from=bid_from,
             bid_to=bid_to,
+            makes=makes,
+            models=models,
+            keyword=keyword,
         )
 
     if fetch_details > 0 and lots and not err:
-        proxy = await resolve_auction_proxy_url(sticky=True)
+        proxy = await resolve_auction_proxy_url(sticky=True, slot="iaai")
+
         headers = {
             "User-Agent": (
                 "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "

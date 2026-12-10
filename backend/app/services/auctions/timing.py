@@ -67,6 +67,42 @@ def auction_phase(
     return "ended"
 
 
+def _utc(now: datetime | None = None) -> datetime:
+    now_dt = now or datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        return now_dt.replace(tzinfo=timezone.utc)
+    return now_dt.astimezone(timezone.utc)
+
+
+def solr_auction_date_utc(dt: datetime) -> str:
+    """ISO UTC без millis — Copart Solr приймає саме такий формат у range."""
+    return _utc(dt).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def copart_auction_date_solr_range(
+    timing: AuctionTiming | None,
+    *,
+    now: datetime | None = None,
+) -> str | None:
+    """Solr-вираз auction_date_utc для префільтра Copart під фазу торгів."""
+    wanted = normalize_auction_timing(timing)
+    if wanted is None:
+        return None
+    now_dt = _utc(now)
+    if wanted == "upcoming":
+        # Від «зараз» вперед; live відсікає вже клієнтський listing_matches_timing.
+        return f"auction_date_utc:[{solr_auction_date_utc(now_dt)} TO *]"
+    if wanted == "live":
+        # now ∈ [dt−BEFORE, dt+AFTER] ⇔ dt ∈ [now−AFTER, now+BEFORE]
+        lo = solr_auction_date_utc(now_dt - BIDDING_WINDOW_AFTER)
+        hi = solr_auction_date_utc(now_dt + BIDDING_WINDOW_BEFORE)
+        return f"auction_date_utc:[{lo} TO {hi}]"
+    if wanted == "ended":
+        hi = solr_auction_date_utc(now_dt - BIDDING_WINDOW_BEFORE)
+        return f"auction_date_utc:[* TO {hi}]"
+    return None
+
+
 def listing_matches_timing(
     listing: Any,
     timing: AuctionTiming | None,
@@ -77,5 +113,23 @@ def listing_matches_timing(
     wanted = normalize_auction_timing(timing)
     if wanted is None:
         return True
-    phase = auction_phase(listing_auction_datetime(listing), now=now)
-    return phase == wanted
+    dt = listing_auction_datetime(listing)
+    phase = auction_phase(dt, now=now)
+    if phase == wanted:
+        return True
+
+    # IAAI у пошуку часто віддає «сьогоднішні» слоти, частина вже після вікна live.
+    # Для «ще будуть» лишаємо лоти з датою торгів сьогодні або пізніше (US Central).
+    source = str(getattr(listing, "source", "") or "").strip().lower()
+    if source == "iaai" and wanted == "upcoming":
+        if dt is None:
+            return True
+        try:
+            from zoneinfo import ZoneInfo
+
+            tz = ZoneInfo("America/Chicago")
+        except Exception:
+            tz = timezone.utc
+        now_dt = _utc(now)
+        return dt.astimezone(tz).date() >= now_dt.astimezone(tz).date()
+    return False

@@ -35,6 +35,25 @@ def test_copart_build_filter():
     assert "odometer_reading_received:[* TO 100000]" in flt["ODM"][0]
     assert '-damage_desc:"WATER/FLOOD"' in flt["DAMAGE"][0]
     assert "lot_plug_acv:[5000 TO 15000]" in flt["ACV"][0]
+    assert "AUCTION_DATE_UTC" not in flt
+
+
+def test_copart_build_filter_upcoming_date_range():
+    from datetime import datetime, timezone
+
+    from app.services.auctions.timing import solr_auction_date_utc
+
+    now = datetime(2026, 12, 10, 20, 0, tzinfo=timezone.utc)
+    # Підміняємо «зараз» через прямий виклик helper у build_filter — передаємо timing
+    # і перевіряємо формат; точний timestamp плаває, тому патчимо range builder.
+    from unittest.mock import patch
+
+    with patch(
+        "app.services.auctions.timing.copart_auction_date_solr_range",
+        return_value=f"auction_date_utc:[{solr_auction_date_utc(now)} TO *]",
+    ):
+        flt = build_filter(auction_timing="upcoming")
+    assert flt["AUCTION_DATE_UTC"][0].startswith("auction_date_utc:[2026-12-10T20:00:00Z TO *]")
 
 
 def test_damage_helpers():

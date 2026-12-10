@@ -159,6 +159,8 @@ async def _collect_copart(
     last_err: str | None = None
     exhausted = False
 
+    timing = normalize_auction_timing(filters.auction_timing)
+
     for api_page in range(max_pages):
         lots, _api_total, err = await copart_mod.search_lots(
             makes=makes or None,
@@ -171,6 +173,7 @@ async def _collect_copart(
             exclude_damages=exclude or None,
             acv_from=acv_from,
             acv_to=acv_to,
+            auction_timing=timing,
             page=api_page,
             page_size=page_size,
         )
@@ -179,6 +182,7 @@ async def _collect_copart(
             if not lots:
                 exhausted = True
                 break
+        before = len(matched)
         batch = [x for x in (copart_lot_to_listing(lot) for lot in lots) if x]
         for item in _apply_strict_filters(batch, filters):
             if item.id in seen:
@@ -189,6 +193,11 @@ async def _collect_copart(
             exhausted = True
             break
         if len(matched) >= min_matches:
+            break
+        # Порожні сторінки на початку (пост-фільтр) — йдемо далі; стоп лише
+        # коли вже були матчі й наступна сторінка нічого нового не дала.
+        if len(matched) == before and matched:
+            exhausted = True
             break
     else:
         exhausted = True
@@ -244,13 +253,15 @@ async def _collect_iaai(
             if not lots:
                 exhausted = True
                 break
+        before = len(matched)
         batch = [x for x in (iaai_lot_to_listing(lot) for lot in lots) if x]
         for item in _apply_strict_filters(batch, filters):
             if item.id in seen:
                 continue
             seen.add(item.id)
             matched.append(item)
-        if len(lots) < fetch_size:
+        # IAAI GET зараз не пагінує — повторні «сторінки» ті самі лоти.
+        if len(lots) < fetch_size or len(matched) == before:
             exhausted = True
             break
         if len(matched) >= min_matches:
@@ -315,7 +326,39 @@ async def _run_uncached(
         )
 
     results = await asyncio.gather(*tasks.values(), return_exceptions=True)
-    for name, result in zip(tasks.keys(), results):
+    raw_by_name: dict[str, Any] = dict(zip(tasks.keys(), results))
+
+    # Паралельний прогон інколи рве IAAI (incomplete chunked / proxy). Один
+    # послідовний retry без Copart часто рятує «тільки Copart» у «ще будуть».
+    iaai_raw = raw_by_name.get("iaai")
+    need_iaai_retry = False
+    if "iaai" in tasks:
+        if isinstance(iaai_raw, Exception):
+            need_iaai_retry = True
+        elif isinstance(iaai_raw, tuple):
+            matched_i, _ex_i, err_i = iaai_raw
+            if err_i and not matched_i:
+                need_iaai_retry = True
+    if need_iaai_retry:
+        logger.warning("IAAI parallel fetch empty/failed — sequential retry")
+        try:
+            raw_by_name["iaai"] = await _collect_iaai(
+                makes=makes,
+                models=models,
+                filters=filters,
+                keyword=keyword,
+                include=include,
+                exclude=exclude,
+                acv_from=acv_from,
+                acv_to=acv_to,
+                bid_from=bid_from,
+                bid_to=bid_to,
+                min_matches=min_matches,
+            )
+        except Exception as exc:
+            raw_by_name["iaai"] = exc
+
+    for name, result in raw_by_name.items():
         if isinstance(result, Exception):
             logger.exception("Auction source %s failed", name)
             sources.append(

@@ -170,3 +170,37 @@ def test_old_bug_pattern_detected():
     assert len(fixed_items) == 20
     assert fixed_total == 80
     assert fixed_total != buggy_total
+
+
+def test_iaai_empty_error_triggers_sequential_retry():
+    calls = {"iaai": 0}
+
+    async def fake_copart(**_kwargs):
+        return [_lot("copart", i) for i in range(10)], True, None
+
+    async def fake_iaai(**_kwargs):
+        calls["iaai"] += 1
+        if calls["iaai"] == 1:
+            return [], True, "iaai_request: peer closed connection"
+        return [_lot("iaai", i) for i in range(10)], True, None
+
+    async def run():
+        auction_service._cache.clear()
+        auction_service._inflight.clear()
+        with (
+            patch.object(auction_service, "_collect_copart", new=fake_copart),
+            patch.object(auction_service, "_collect_iaai", new=fake_iaai),
+        ):
+            return await auction_service.run_auction_search(
+                AuctionSearchFilters(
+                    auctions=["copart", "iaai"],
+                    auction_timing="upcoming",
+                ),
+                page=1,
+                per_page=20,
+            )
+
+    page = asyncio.run(run())
+    assert calls["iaai"] == 2
+    by = {x.source for x in page.items}
+    assert by == {"copart", "iaai"}
