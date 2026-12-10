@@ -7,9 +7,40 @@ type Props = {
   onClick: () => void;
   className?: string;
   compact?: boolean;
+  /** Лише іконка — для рядка з category switcher. */
+  iconOnly?: boolean;
 };
 
-export function VoiceSearchTrigger({ onClick, className, compact }: Props) {
+export function VoiceSearchTrigger({ onClick, className, compact, iconOnly }: Props) {
+  if (iconOnly) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label="Голосовий пошук"
+        title="Голосовий пошук"
+        className={cn(
+          "group relative isolate flex h-[38px] w-[38px] shrink-0 items-center justify-center overflow-hidden text-white",
+          "rounded-2xl bg-gradient-to-br from-[#00C896] via-[#00B4A8] to-[#0891B2]",
+          "shadow-[0_6px_18px_-6px_rgba(0,200,150,0.5)] ring-1 ring-white/25",
+          "transition-all duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+          "hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-8px_rgba(0,200,150,0.6)]",
+          "active:translate-y-0 active:scale-[0.96]",
+          "lg:h-9 lg:w-9 lg:rounded-xl",
+          className,
+        )}
+      >
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]"
+        >
+          <span className="absolute inset-y-0 -left-1/2 w-1/2 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-voice-shimmer" />
+        </span>
+        <IconMic size={18} className="relative drop-shadow-sm" />
+      </button>
+    );
+  }
+
   return (
     <button
       type="button"

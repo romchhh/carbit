@@ -280,58 +280,71 @@ export function SearchFiltersPanel({
         >
           <div
             className={cn(
-              "border-b border-border/50 bg-gradient-to-b from-surface/90 to-white px-3 py-3.5 sm:px-5",
-              sidebar && "lg:px-3 lg:py-3",
+              "border-b border-border/40 bg-gradient-to-b from-surface/80 to-white px-3 py-3 sm:px-5",
+              sidebar && "lg:px-3 lg:py-2.5",
             )}
           >
-            <div className={cn("mb-2.5 flex items-center justify-between gap-2", sidebar && "lg:mb-2")}>
-              <p
-                className={cn(
-                  "font-semibold tracking-[-0.01em] text-ink",
-                  sidebar ? "text-[12px]" : "text-[13px]",
-                )}
-              >
-                Категорія
-              </p>
-              {VOICE_SEARCH_UI_ENABLED && (
-                <VoiceSearchTrigger onClick={handleVoiceClick} compact={compactFilters} />
-              )}
-            </div>
-            <div
-              className={cn(
-                "overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-                sidebar && "lg:overflow-visible",
-              )}
-            >
+            <div className="flex items-center gap-2">
               <div
+                role="tablist"
+                aria-label="Категорія"
                 className={cn(
-                  "inline-flex min-w-max gap-0.5 rounded-2xl bg-surface/90 p-1 ring-1 ring-border/60",
-                  sidebar && "lg:flex lg:min-w-0 lg:w-full lg:flex-wrap lg:gap-1",
+                  "grid min-w-0 flex-1 grid-cols-5 gap-0.5 rounded-2xl bg-[#EEF0F3] p-1",
+                  "ring-1 ring-black/[0.04]",
+                  sidebar && "lg:rounded-xl lg:p-[3px]",
                 )}
               >
-                {CATEGORY_OPTIONS.map(({ value, label, hint }) => {
+                {CATEGORY_OPTIONS.map(({ value, label, shortLabel, hint }) => {
                   const active = filters.category === value;
+                  const isUsa = value === "usa";
                   return (
                     <button
                       key={value}
                       type="button"
+                      role="tab"
+                      aria-selected={active}
+                      title={label}
                       onClick={() => update({ category: value })}
                       className={cn(
-                        "inline-flex items-center gap-1 rounded-xl font-semibold whitespace-nowrap transition-[background-color,color,box-shadow]",
+                        "relative min-w-0 rounded-[0.7rem] font-semibold tracking-[-0.01em]",
+                        "transition-[color,background-color,box-shadow,transform] duration-300",
+                        "ease-[cubic-bezier(0.32,0.72,0,1)]",
+                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald/35",
+                        "active:scale-[0.98]",
                         sidebar
-                          ? "px-2.5 py-1.5 text-[12px] lg:px-2 lg:py-1.5 lg:text-[11px]"
-                          : "px-3.5 py-2 text-[13px] sm:px-4",
+                          ? "px-0.5 py-1.5 text-[10px] leading-tight lg:rounded-lg lg:py-[7px] lg:text-[10px]"
+                          : "px-1 py-2 text-[11px] leading-tight sm:text-[12px] md:text-[13px]",
                         active
-                          ? "bg-ink text-white shadow-sm"
-                          : "bg-transparent text-muted hover:bg-white hover:text-ink",
+                          ? isUsa
+                            ? "bg-ink text-white shadow-[0_1px_2px_rgba(10,12,14,0.12),0_4px_12px_-4px_rgba(10,12,14,0.28)]"
+                            : "bg-white text-ink shadow-[0_1px_2px_rgba(10,12,14,0.06),0_4px_12px_-6px_rgba(10,12,14,0.18)]"
+                          : "text-muted/85 hover:text-ink",
                       )}
                     >
-                      {hint ? <span aria-hidden>{hint}</span> : null}
-                      {label}
+                      <span className="flex items-center justify-center gap-0.5 truncate sm:gap-1">
+                        {hint ? (
+                          <span
+                            className={cn(
+                              "shrink-0 text-[12px] leading-none sm:text-[13px]",
+                              active && isUsa && "drop-shadow-sm",
+                            )}
+                            aria-hidden
+                          >
+                            {hint}
+                          </span>
+                        ) : null}
+                        <span className="truncate">
+                          <span className="sm:hidden">{shortLabel || label}</span>
+                          <span className="hidden sm:inline">{label}</span>
+                        </span>
+                      </span>
                     </button>
                   );
                 })}
               </div>
+              {VOICE_SEARCH_UI_ENABLED && (
+                <VoiceSearchTrigger onClick={handleVoiceClick} iconOnly />
+              )}
             </div>
           </div>
 

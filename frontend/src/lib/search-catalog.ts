@@ -263,12 +263,18 @@ export function publishedOlderThanDaysFromLabel(label: string): PublishedOlderTh
   return PUBLISHED_OLDER_THAN_OPTIONS.find(o => o.label === normalized)?.value ?? "";
 }
 
-export const CATEGORY_OPTIONS: { value: VehicleCategory; label: string; hint?: string }[] = [
+export const CATEGORY_OPTIONS: {
+  value: VehicleCategory;
+  label: string;
+  /** Короткий підпис для вузького сегмент-контролу */
+  shortLabel?: string;
+  hint?: string;
+}[] = [
   { value: "all", label: "Всі" },
-  { value: "used", label: "Вживані" },
+  { value: "used", label: "Вживані", shortLabel: "Вживане" },
   { value: "new", label: "Нові" },
-  { value: "import", label: "Під пригон" },
-  { value: "usa", label: "З США", hint: "🇺🇸" },
+  { value: "import", label: "Під пригон", shortLabel: "Пригон" },
+  { value: "usa", label: "З США", shortLabel: "США", hint: "🇺🇸" },
 ];
 
 export const AUCTION_SOURCE_OPTIONS: { value: AuctionSourceValue; label: string }[] = [
