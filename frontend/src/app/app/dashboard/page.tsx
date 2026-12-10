@@ -24,6 +24,7 @@ import { useRecentSearches } from "@/hooks/useRecentSearches";
 import { useSaveSearch } from "@/hooks/useSaveSearch";
 import { searches as searchesApi, users as usersApi } from "@/lib/api";
 import { findMatchingSearch } from "@/lib/search-filters-api";
+import { isUsaAuctionCategory } from "@/lib/search-catalog";
 import { DashboardScrollRow } from "@/components/layout/DashboardScrollRow";
 import {
   AppEmpty,
@@ -88,6 +89,10 @@ export default function DashboardPage() {
   const matchingMonitor = useMemo(
     () => findMatchingSearch(searches, filters),
     [searches, filters],
+  );
+  const gatheringVariant = useMemo(
+    () => (isUsaAuctionCategory(filters.category) ? "auction" : "market"),
+    [filters.category],
   );
 
   useEffect(() => {
@@ -219,6 +224,7 @@ export default function DashboardPage() {
       onSortChange={changeSort}
       onFreshnessChange={changeFreshness}
       onLoadMore={loadMore}
+      gatheringVariant={gatheringVariant}
     />
   );
 

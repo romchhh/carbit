@@ -23,6 +23,7 @@ import { useRecentSearches } from "@/hooks/useRecentSearches";
 import { useSaveSearch } from "@/hooks/useSaveSearch";
 import { searches as searchesApi } from "@/lib/api";
 import { findMatchingSearch } from "@/lib/search-filters-api";
+import { isUsaAuctionCategory } from "@/lib/search-catalog";
 import {
   beginSearchDraftAutoRun,
   clearSearchDraft,
@@ -93,6 +94,10 @@ function SearchPageInner() {
   const matchingMonitor = useMemo(
     () => findMatchingSearch(searches, filters),
     [searches, filters],
+  );
+  const gatheringVariant = useMemo(
+    () => (isUsaAuctionCategory(filters.category) ? "auction" : "market"),
+    [filters.category],
   );
 
   useEffect(() => {
@@ -218,6 +223,7 @@ function SearchPageInner() {
       onSortChange={changeSort}
       onFreshnessChange={changeFreshness}
       onLoadMore={loadMore}
+      gatheringVariant={gatheringVariant}
     />
   );
 

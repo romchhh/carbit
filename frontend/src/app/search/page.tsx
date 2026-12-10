@@ -25,6 +25,7 @@ import { useSaveSearch } from "@/hooks/useSaveSearch";
 import { isGuestSearchLimitError, searches as searchesApi } from "@/lib/api";
 import {
   DEFAULT_FILTERS,
+  isUsaAuctionCategory,
   normalizePriceRange,
   normalizeYearRange,
   type SearchFilterState,
@@ -95,6 +96,10 @@ function PublicSearchPageInner() {
     restoreFromRecentCache,
   } = usePreviewSearch(PUBLIC_SEARCH_DEFAULTS, { guest: true });
 
+  const gatheringVariant = useMemo(
+    () => (isUsaAuctionCategory(filters.category) ? "auction" : "market"),
+    [filters.category],
+  );
   const matchingMonitor = useMemo(
     () => (user ? findMatchingSearch(searches, filters) : null),
     [user, searches, filters],
@@ -316,6 +321,7 @@ function PublicSearchPageInner() {
       onSortChange={changeSort}
       onFreshnessChange={changeFreshness}
       onLoadMore={loadMore}
+      gatheringVariant={gatheringVariant}
     />
   );
 

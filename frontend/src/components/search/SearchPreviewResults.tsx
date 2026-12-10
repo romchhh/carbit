@@ -3,8 +3,11 @@
 import { useMemo, useState } from "react";
 import { ListingCard } from "@/components/listings/ListingCard";
 import { ListingDetailModal } from "@/components/listings/ListingDetailModal";
+import {
+  SearchGatheringCards,
+  type SearchGatheringVariant,
+} from "@/components/search/SearchGatheringCards";
 import { SearchProgressBar } from "@/components/search/SearchProgressBar";
-import { SearchResultsSkeleton } from "@/components/search/SearchResultsSkeleton";
 import { SearchResultsToolbar } from "@/components/search/SearchResultsToolbar";
 import { useListingFavorites } from "@/hooks/useListingFavorite";
 import { useCompareOnListingCard } from "@/hooks/useCompareOnListingCard";
@@ -13,7 +16,7 @@ import type { SortOption } from "@/lib/search-catalog";
 import { listingsToExportItems } from "@/lib/export-listings";
 import { listingOfferCount } from "@/components/listings/SourceLinks";
 import { SEARCH_PAGE_SIZE, type SearchFreshness } from "@/lib/search-preview";
-import { flavorForLoadMore, flavorForRefresh } from "@/lib/search-flavor";
+import { flavorForLoadMore } from "@/lib/search-flavor";
 import { isSearchRateLimitMessage } from "@/components/search/SearchRateLimitNotice";
 import type { Listing } from "@/types/api";
 import { cn } from "@/lib/utils";
@@ -33,6 +36,7 @@ type Props = {
   onSortChange: (sort: SortOption) => void;
   onFreshnessChange: (freshness: SearchFreshness) => void;
   onLoadMore?: () => void;
+  gatheringVariant?: SearchGatheringVariant;
 };
 
 export function SearchPreviewResults({
@@ -48,6 +52,7 @@ export function SearchPreviewResults({
   error,
   onSortChange,
   onLoadMore,
+  gatheringVariant = "market",
 }: Props) {
   const { favoriteIds, loadingIds, error: favoriteError, clearError, toggleFavorite } = useListingFavorites(
     results.map(item => item.id),
@@ -69,7 +74,6 @@ export function SearchPreviewResults({
   }, [results]);
 
   const loadMoreLabel = useMemo(() => flavorForLoadMore(results.length), [results.length]);
-  const refreshLabel = useMemo(() => flavorForRefresh(total), [total]);
 
   const openListing = (listing: Listing) => {
     saveRecentListing(listing);
@@ -112,22 +116,18 @@ export function SearchPreviewResults({
           </div>
         )}
 
-        <SearchProgressBar
-          active={searching || Boolean(loadingMore)}
-          compact={false}
-          label={
-            loadingMore
-              ? loadMoreLabel
-              : searching && running
-                ? refreshLabel
-                : undefined
-          }
-          hint={loadingMore ? null : undefined}
-          className="mb-4"
-        />
+        {loadingMore && (
+          <SearchProgressBar
+            active
+            compact
+            label={loadMoreLabel}
+            hint={null}
+            className="mb-4"
+          />
+        )}
 
         {searching && !running ? (
-          <SearchResultsSkeleton count={3} />
+          <SearchGatheringCards variant={gatheringVariant} mode="full" />
         ) : !running ? (
           <div className="rounded-2xl border border-dashed border-border bg-surface/40 px-4 py-6 text-center sm:bg-white sm:px-6 sm:py-12">
             <p className="text-[14px] font-semibold text-ink sm:text-[15px]">Авторинок ще порожній</p>
@@ -153,18 +153,23 @@ export function SearchPreviewResults({
             <div
               className={cn(
                 "relative -mx-1 flex flex-col gap-3 px-1 sm:mx-0 sm:gap-3 sm:px-0 lg:gap-4",
-                searching && "opacity-70",
+                searching && "min-h-[240px]",
               )}
               aria-busy={searching || loadingMore}
             >
               {searching && (
-                <div
-                  role="status"
-                  className="sticky top-16 z-10 mb-1 rounded-xl border border-emerald/25 bg-white/95 px-3 py-2 text-center text-[12px] font-medium text-emerald-dark shadow-sm backdrop-blur-sm"
-                >
-                  Ще шукаємо на ринку — сторінку можна гортати
+                <div className="pointer-events-none absolute inset-0 z-10 flex items-start justify-center pt-2">
+                  <div className="w-full max-w-lg px-1">
+                    <SearchGatheringCards variant={gatheringVariant} mode="overlay" />
+                  </div>
                 </div>
               )}
+              <div
+                className={cn(
+                  "flex flex-col gap-3 transition-opacity duration-500 lg:gap-4",
+                  searching && "opacity-35 saturate-[0.92]",
+                )}
+              >
               {results.map(item => (
                 <ListingCard
                   key={item.id}
@@ -176,7 +181,14 @@ export function SearchPreviewResults({
                   {...cardCompareProps(item)}
                 />
               ))}
+              </div>
             </div>
+
+            {loadingMore && (
+              <div className="mt-4">
+                <SearchGatheringCards variant={gatheringVariant} mode="compact" />
+              </div>
+            )}
 
             {canLoadMore && (
               <button
@@ -186,7 +198,10 @@ export function SearchPreviewResults({
                 className="mt-6 w-full rounded-2xl bg-emerald py-3.5 text-[14px] font-semibold text-white shadow-md shadow-emerald/25 transition-colors hover:bg-emerald-dark disabled:opacity-60"
               >
                 {loadingMore ? (
-                  "Завантаження…"
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" aria-hidden />
+                    Тягнемо ще лоти…
+                  </span>
                 ) : (
                   <span className="inline-flex items-center justify-center gap-1.5">
                     <span>Показати ще</span>
