@@ -35,6 +35,10 @@ _CACHE_TTL_SEC = 45.0
 _cache: dict[str, tuple[float, PaginatedListings]] = {}
 _inflight: dict[str, asyncio.Task[PaginatedListings]] = {}
 
+# Скільки API-сторінок сканувати, коли timing/bid/damage ріжуться пост-фактум.
+_EXPAND_MAX_API_PAGES = 5
+_EXPAND_PAGE_SIZE = 100
+
 
 def _money_bounds(
     filters: AuctionSearchFilters,
@@ -48,6 +52,26 @@ def _apply_strict_filters(
 ) -> list[ListingOut]:
     """Фінальний гейт: жоден критерій не покладається лише на відповідь API."""
     return [x for x in mapped if listing_matches_auction_filters(x, filters)]
+
+
+def _paginate_filtered(
+    matched: list[ListingOut],
+    *,
+    page: int,
+    per_page: int,
+    exhausted: bool,
+) -> tuple[list[ListingOut], int]:
+    """Нарізка після пост-фільтра. total не підміняємо на розмір однієї UI-сторінки."""
+    start = max(0, (page - 1) * per_page)
+    page_items = matched[start : start + per_page]
+    if exhausted:
+        total = len(matched)
+    elif len(matched) > start + per_page:
+        total = len(matched)
+    else:
+        # Доскролили рівно під запит — далі ще можуть бути лоти.
+        total = max(len(matched), page * per_page + 1)
+    return page_items, total
 
 
 def _cache_key(filters: AuctionSearchFilters, page: int, per_page: int) -> str:
@@ -130,27 +154,69 @@ async def _fetch_copart(
 ) -> tuple[list[ListingOut], int | None, str | None]:
     # API-фільтри + завжди повний пост-матч (марка/рік/милі/ACV/ставка/damage/timing).
     expand = needs_expanded_fetch(filters)
-    page_size = 100 if expand else per_page
-    lots, total, err = await copart_mod.search_lots(
-        makes=makes or None,
-        models=models or None,
-        year_from=filters.year_from,
-        year_to=filters.year_to,
-        max_odometer=filters.max_odometer_miles,
-        keyword=keyword,
-        damages=include or None,
-        exclude_damages=exclude or None,
-        acv_from=acv_from,
-        acv_to=acv_to,
-        page=page - 1,
-        page_size=page_size,
+    if not expand:
+        lots, total, err = await copart_mod.search_lots(
+            makes=makes or None,
+            models=models or None,
+            year_from=filters.year_from,
+            year_to=filters.year_to,
+            max_odometer=filters.max_odometer_miles,
+            keyword=keyword,
+            damages=include or None,
+            exclude_damages=exclude or None,
+            acv_from=acv_from,
+            acv_to=acv_to,
+            page=page - 1,
+            page_size=per_page,
+        )
+        mapped = [x for x in (copart_lot_to_listing(lot) for lot in lots) if x]
+        mapped = _apply_strict_filters(mapped, filters)
+        return mapped, total, err
+
+    # Timing/bid/… ріжуться після API — скануємо кілька сторінок, потім пагінуємо матчі.
+    need = page * per_page
+    matched: list[ListingOut] = []
+    seen: set[str] = set()
+    last_err: str | None = None
+    exhausted = False
+    for api_page in range(_EXPAND_MAX_API_PAGES):
+        lots, _api_total, err = await copart_mod.search_lots(
+            makes=makes or None,
+            models=models or None,
+            year_from=filters.year_from,
+            year_to=filters.year_to,
+            max_odometer=filters.max_odometer_miles,
+            keyword=keyword,
+            damages=include or None,
+            exclude_damages=exclude or None,
+            acv_from=acv_from,
+            acv_to=acv_to,
+            page=api_page,
+            page_size=_EXPAND_PAGE_SIZE,
+        )
+        if err:
+            last_err = err
+            if not lots:
+                exhausted = True
+                break
+        batch = [x for x in (copart_lot_to_listing(lot) for lot in lots) if x]
+        for item in _apply_strict_filters(batch, filters):
+            if item.id in seen:
+                continue
+            seen.add(item.id)
+            matched.append(item)
+        if len(lots) < _EXPAND_PAGE_SIZE:
+            exhausted = True
+            break
+        if len(matched) >= need:
+            break
+    else:
+        exhausted = True
+
+    page_items, total = _paginate_filtered(
+        matched, page=page, per_page=per_page, exhausted=exhausted
     )
-    mapped = [x for x in (copart_lot_to_listing(lot) for lot in lots) if x]
-    mapped = _apply_strict_filters(mapped, filters)
-    if expand:
-        mapped = mapped[:per_page]
-        total = len(mapped)
-    return mapped, total, err
+    return page_items, total, last_err
 
 
 async def _fetch_iaai(
@@ -175,28 +241,72 @@ async def _fetch_iaai(
     if not iaai_keyword and include:
         iaai_keyword = _IAAI_DAMAGE_KEYWORDS.get(include[0], include[0])
     expand = needs_expanded_fetch(filters) or bool(include or exclude)
-    fetch_size = 100 if expand else size
-    lots, total, err = await iaai_mod.search_lots(
-        makes=makes or None,
-        models=models or None,
-        year_from=filters.year_from,
-        year_to=filters.year_to,
-        max_odometer=filters.max_odometer_miles,
-        keyword=iaai_keyword,
-        acv_from=acv_from,
-        acv_to=acv_to,
-        bid_from=bid_from,
-        bid_to=bid_to,
-        page=page,
-        page_size=fetch_size,
-        fetch_details=0,
+    if not expand:
+        lots, total, err = await iaai_mod.search_lots(
+            makes=makes or None,
+            models=models or None,
+            year_from=filters.year_from,
+            year_to=filters.year_to,
+            max_odometer=filters.max_odometer_miles,
+            keyword=iaai_keyword,
+            acv_from=acv_from,
+            acv_to=acv_to,
+            bid_from=bid_from,
+            bid_to=bid_to,
+            page=page,
+            page_size=size,
+            fetch_details=0,
+        )
+        mapped = [x for x in (iaai_lot_to_listing(lot) for lot in lots) if x]
+        mapped = _apply_strict_filters(mapped, filters)
+        return mapped, total, err
+
+    need = page * per_page
+    matched: list[ListingOut] = []
+    seen: set[str] = set()
+    last_err: str | None = None
+    exhausted = False
+    # IAAI page_size з набору 25/50/100.
+    fetch_size = 100
+    for api_page in range(1, _EXPAND_MAX_API_PAGES + 1):
+        lots, _api_total, err = await iaai_mod.search_lots(
+            makes=makes or None,
+            models=models or None,
+            year_from=filters.year_from,
+            year_to=filters.year_to,
+            max_odometer=filters.max_odometer_miles,
+            keyword=iaai_keyword,
+            acv_from=acv_from,
+            acv_to=acv_to,
+            bid_from=bid_from,
+            bid_to=bid_to,
+            page=api_page,
+            page_size=fetch_size,
+            fetch_details=0,
+        )
+        if err:
+            last_err = err
+            if not lots:
+                exhausted = True
+                break
+        batch = [x for x in (iaai_lot_to_listing(lot) for lot in lots) if x]
+        for item in _apply_strict_filters(batch, filters):
+            if item.id in seen:
+                continue
+            seen.add(item.id)
+            matched.append(item)
+        if len(lots) < fetch_size:
+            exhausted = True
+            break
+        if len(matched) >= need:
+            break
+    else:
+        exhausted = True
+
+    page_items, total = _paginate_filtered(
+        matched, page=page, per_page=per_page, exhausted=exhausted
     )
-    mapped = [x for x in (iaai_lot_to_listing(lot) for lot in lots) if x]
-    mapped = _apply_strict_filters(mapped, filters)
-    if expand:
-        mapped = mapped[:per_page]
-        total = len(mapped)
-    return mapped, total, err
+    return page_items, total, last_err
 
 
 async def _run_uncached(
