@@ -294,7 +294,7 @@ export function SearchFiltersPanel({
                   sidebar && "lg:rounded-xl lg:p-[3px]",
                 )}
               >
-                {CATEGORY_OPTIONS.map(({ value, label, shortLabel, hint }) => {
+                {CATEGORY_OPTIONS.map(({ value, label, shortLabel, hint, hintAfter }) => {
                   const active = filters.category === value;
                   const isUsa = value === "usa";
                   return (
@@ -322,7 +322,7 @@ export function SearchFiltersPanel({
                       )}
                     >
                       <span className="flex items-center justify-center gap-0.5 truncate sm:gap-1">
-                        {hint ? (
+                        {hint && !hintAfter ? (
                           <span
                             className={cn(
                               "shrink-0 text-[12px] leading-none sm:text-[13px]",
@@ -337,6 +337,17 @@ export function SearchFiltersPanel({
                           <span className="sm:hidden">{shortLabel || label}</span>
                           <span className="hidden sm:inline">{label}</span>
                         </span>
+                        {hint && hintAfter ? (
+                          <span
+                            className={cn(
+                              "shrink-0 text-[12px] leading-none sm:text-[13px]",
+                              active && isUsa && "drop-shadow-sm",
+                            )}
+                            aria-hidden
+                          >
+                            {hint}
+                          </span>
+                        ) : null}
                       </span>
                     </button>
                   );

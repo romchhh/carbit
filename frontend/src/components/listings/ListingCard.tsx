@@ -16,17 +16,13 @@ import { getAutoRiaHighlights } from "@/lib/auto-ria-details";
 import { SourceBadge } from "@/components/listings/SourceBadge";
 import { SourceLinks } from "@/components/listings/SourceLinks";
 import { PublishedTimeBadge } from "@/components/listings/PublishedTimeBadge";
-import { AuctionTimeBadge } from "@/components/listings/AuctionTimeBadge";
 import { AccidentBadge } from "@/components/listings/AccidentBadge";
 import { UsaImportBadge } from "@/components/listings/UsaImportBadge";
 import { resolveListingPriceUah } from "@/lib/bisbank-credit-calculator";
 import { resolveListingAccidentHad } from "@/lib/listing-accident";
 import { resolveListingUsaImport } from "@/lib/listing-usa-import";
 import { listingIsNewCar } from "@/lib/listing-source";
-import {
-  auctionMetaLine,
-  resolveAuctionDatetime,
-} from "@/lib/auction-listing";
+import { auctionMetaLine } from "@/lib/auction-listing";
 import { isAuctionListing, listingSellerLabel } from "@/lib/listing-seller";
 import { useListingVinCheck } from "@/hooks/useVinCheckCache";
 import { useListingPhotoHydration } from "@/hooks/useListingPhotoHydration";
@@ -87,7 +83,6 @@ export function ListingCard({
   const highlights = getAutoRiaHighlights(display.source_data).slice(0, 3);
   const isAuction = isAuctionListing(display);
   const auctionMeta = isAuction ? auctionMetaLine(display) : "";
-  const auctionDatetime = isAuction ? resolveAuctionDatetime(display) : null;
   const publishedLabel = publishedAgoLabel(display.published_at);
   const refreshedLabel =
     display.refreshed_at && display.refreshed_at !== display.published_at
@@ -239,13 +234,11 @@ export function ListingCard({
             </span>
           </>
         )}
-        <div className="absolute bottom-2 left-2 z-[1]">
-          {auctionDatetime ? (
-            <AuctionTimeBadge datetime={auctionDatetime} short />
-          ) : (
+        {!isAuction ? (
+          <div className="absolute bottom-2 left-2 z-[1]">
             <PublishedTimeBadge date={timeBadgeDate} short />
-          )}
-        </div>
+          </div>
+        ) : null}
         {plateLabel ? (
           <div className="absolute bottom-2 left-1/2 z-[2] -translate-x-1/2">
             <ListingPlateOverlay plate={plateLabel} />
@@ -314,13 +307,11 @@ export function ListingCard({
             </span>
           </>
         )}
-        <div className="absolute bottom-2 left-2 z-[1]">
-          {auctionDatetime ? (
-            <AuctionTimeBadge datetime={auctionDatetime} short />
-          ) : (
+        {!isAuction ? (
+          <div className="absolute bottom-2 left-2 z-[1]">
             <PublishedTimeBadge date={timeBadgeDate} short />
-          )}
-        </div>
+          </div>
+        ) : null}
         {plateLabel ? (
           <div className="absolute bottom-2 left-1/2 z-[2] -translate-x-1/2">
             <ListingPlateOverlay plate={plateLabel} />
@@ -331,6 +322,12 @@ export function ListingCard({
       <div className="flex min-w-0 flex-1 flex-col p-4 pt-3.5 sm:justify-center sm:p-0">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
+            {isAuction && region.trim() ? (
+              <p className="mb-1.5 flex items-center gap-1 truncate text-[12px] font-medium text-muted sm:mb-2 sm:text-[13px]">
+                <IconLocation size={13} className="shrink-0 text-muted" aria-hidden />
+                <span className="truncate">{region}</span>
+              </p>
+            ) : null}
             <div className="flex flex-wrap items-center gap-2">
               {isNewForMonitor && (
                 <span className="hidden rounded-full bg-emerald px-2 py-0.5 text-[10px] font-semibold text-white sm:inline-flex">
@@ -356,9 +353,6 @@ export function ListingCard({
                 {display.title}
               </h3>
             </div>
-            {auctionMeta ? (
-              <p className="mt-1 text-[12px] text-muted">{auctionMeta}</p>
-            ) : null}
             <div className="mt-2 sm:hidden">
               <ListingPriceDisplay
                 listing={display}
@@ -423,20 +417,26 @@ export function ListingCard({
         <div className="mt-3 border-t border-border/50 pt-3 sm:mt-auto sm:pt-3">
           <div className="flex items-center gap-2">
             <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-1 truncate text-[13px] font-medium text-ink">
-                {shortRegion(region) ? (
-                  <>
-                    <IconLocation size={13} className="shrink-0 text-muted" aria-hidden />
-                    <span className="truncate">{shortRegion(region)}</span>
-                  </>
+              {isAuction ? (
+                auctionMeta ? (
+                  <p className="text-[12px] font-medium leading-snug text-muted">{auctionMeta}</p>
                 ) : (
-                  "—"
-                )}
-              </p>
-              <p className="mt-0.5 truncate text-[11px] text-muted">
-                {isAuction
-                  ? sellerLabel
-                  : refreshedLabel ? (
+                  <p className="text-[12px] text-muted">{sellerLabel}</p>
+                )
+              ) : (
+                <>
+                  <p className="flex items-center gap-1 truncate text-[13px] font-medium text-ink">
+                    {shortRegion(region) ? (
+                      <>
+                        <IconLocation size={13} className="shrink-0 text-muted" aria-hidden />
+                        <span className="truncate">{shortRegion(region)}</span>
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11px] text-muted">
+                    {refreshedLabel ? (
                       <>
                         {refreshedLabel}
                         {publishedLabel ? ` · ${publishedLabel}` : ""}
@@ -444,13 +444,25 @@ export function ListingCard({
                     ) : (
                       publishedLabel || "—"
                     )}
-              </p>
+                  </p>
+                </>
+              )}
             </div>
             <div
               className="flex shrink-0 items-center gap-1.5"
               onClick={e => e.stopPropagation()}
               onKeyDown={e => e.stopPropagation()}
             >
+              {isAuction && display.url ? (
+                <a
+                  href={display.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-ink px-3.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-ink-2 sm:h-10 sm:px-4 sm:text-[12px]"
+                >
+                  Bid now
+                </a>
+              ) : null}
               {showCreditCta ? (
                 <ListingCreditCalculatorTrigger
                   listing={display}

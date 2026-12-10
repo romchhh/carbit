@@ -85,7 +85,7 @@ export type SearchFilterState = {
   /** Кастомний діапазон публікації (datetime-local). */
   publishedFrom: string;
   publishedTo: string;
-  /** Категорія «🇺🇸 З США»: джерела аукціонів. */
+  /** Категорія «Аукціони»: джерела Copart / IAAI. */
   auctionSources: AuctionSourceValue[];
   /** Макс. пробіг у милях (Copart/IAAI). */
   maxOdometerMiles: string;
@@ -269,12 +269,14 @@ export const CATEGORY_OPTIONS: {
   /** Короткий підпис для вузького сегмент-контролу */
   shortLabel?: string;
   hint?: string;
+  /** Емодзі після тексту (напр. прапор аукціонів) */
+  hintAfter?: boolean;
 }[] = [
   { value: "all", label: "Всі" },
   { value: "used", label: "Вживані", shortLabel: "Вживане" },
   { value: "new", label: "Нові" },
   { value: "import", label: "Під пригон", shortLabel: "Пригон" },
-  { value: "usa", label: "З США", shortLabel: "США", hint: "🇺🇸" },
+  { value: "usa", label: "Аукціони", shortLabel: "Аукціони", hint: "🇺🇸", hintAfter: true },
 ];
 
 export const AUCTION_SOURCE_OPTIONS: { value: AuctionSourceValue; label: string }[] = [

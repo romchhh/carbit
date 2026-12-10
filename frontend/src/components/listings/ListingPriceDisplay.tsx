@@ -64,29 +64,90 @@ export function ListingPriceDisplay({
   );
 
   if (auction && !drop) {
-    const primaryAmount = liveBid && liveBid > 0 ? liveBid : price;
-    const primaryLabel = formatAuctionAmount(
-      primaryAmount,
-      listing.currency,
-      displayCurrency,
-    );
     const showAsBid = Boolean(liveBid && liveBid > 0 && !priceIsAcv);
+    const orientAmount =
+      priceIsAcv && price > 0
+        ? price
+        : acv && acv > 0
+          ? acv
+          : price > 0
+            ? price
+            : null;
+    const hasPrimaryMoney = showAsBid || orientAmount != null;
     const acvLabel =
-      acv && acv > 0 && (!showAsBid || acv !== liveBid)
+      acv && acv > 0
         ? formatAuctionAmount(acv, listing.currency, displayCurrency)
         : "";
+    const showAcv = Boolean(showAsBid && acvLabel && acv !== liveBid);
+    const primaryLabel = hasPrimaryMoney
+      ? formatAuctionAmount(
+          showAsBid ? (liveBid as number) : (orientAmount as number),
+          listing.currency,
+          displayCurrency,
+        )
+      : "";
 
     return (
-      <span className={cn("inline-flex flex-col items-start gap-1", className)}>
-        <span className={cn("font-semibold tabular-nums tracking-tight text-ink", priceClassName)}>
-          {primaryLabel}
-        </span>
-        {showAsBid && acvLabel ? (
-          <span className="text-[11px] tabular-nums text-muted">
-            ACV {acvLabel}
+      <span className={cn("inline-flex flex-col gap-1", className)}>
+        {showAsBid ? (
+          <>
+            <span className="text-[10px] font-medium leading-none text-muted">
+              Актуальна ставка
+            </span>
+            <span
+              className={cn(
+                "font-semibold tabular-nums tracking-tight text-ink",
+                priceClassName,
+              )}
+            >
+              {primaryLabel}
+            </span>
+          </>
+        ) : hasPrimaryMoney ? (
+          <>
+            <span className="text-[10px] font-medium leading-none text-muted">
+              {priceIsAcv || acv ? "Орієнтовна кінцева ціна" : "Ціна лота"}
+            </span>
+            <span
+              className={cn(
+                "font-semibold tabular-nums tracking-tight text-ink",
+                priceClassName,
+              )}
+            >
+              {primaryLabel}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="text-[10px] font-medium leading-none text-muted">
+              Актуальна ставка
+            </span>
+            <span
+              className={cn(
+                "font-semibold tracking-tight text-ink",
+                priceClassName,
+                "text-[17px] sm:text-[18px]",
+              )}
+            >
+              Ставки ще немає
+            </span>
+            <span className="text-[10px] leading-snug text-muted/80">
+              У видачі ще $0: ставок немає, це не ціна продажу. Під час торгів з’явиться сума.
+            </span>
+          </>
+        )}
+        {showAcv ? (
+          <span className="mt-0.5 text-[11px] leading-snug text-muted">
+            <span className="font-medium text-ink/75">Орієнтовна кінцева (ACV):</span>{" "}
+            <span className="tabular-nums">{acvLabel}</span>
+            <span className="block text-[10px] text-muted/80">
+              Не гарантія продажу — орієнтир страхової оцінки
+            </span>
           </span>
-        ) : priceIsAcv || (!showAsBid && acvLabel) ? (
-          <span className="text-[11px] text-muted/70">орієнтовна ACV</span>
+        ) : showAsBid ? (
+          <span className="text-[10px] leading-snug text-muted/80">
+            Фінальна ціна на торгах може відрізнятися
+          </span>
         ) : null}
       </span>
     );

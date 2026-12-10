@@ -5,7 +5,7 @@ export function formatSearchDesc(filters: Record<string, unknown>): string {
     used: "Вживані",
     new: "Нові",
     import: "Під пригон",
-    usa: "🇺🇸 З США",
+    usa: "Аукціони 🇺🇸",
   };
   if (filters.category && filters.category !== "all") {
     const label = categoryLabels[String(filters.category)];
