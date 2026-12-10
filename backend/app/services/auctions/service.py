@@ -137,7 +137,7 @@ _IAAI_DAMAGE_KEYWORDS = {
 }
 
 
-async def _fetch_copart(
+async def _collect_copart(
     *,
     makes: list[str],
     models: list[str],
@@ -147,39 +147,19 @@ async def _fetch_copart(
     exclude: list[str],
     acv_from: int | None,
     acv_to: int | None,
-    bid_from: int | None,
-    bid_to: int | None,
-    page: int,
-    per_page: int,
-) -> tuple[list[ListingOut], int | None, str | None]:
-    # API-фільтри + завжди повний пост-матч (марка/рік/милі/ACV/ставка/damage/timing).
+    min_matches: int,
+) -> tuple[list[ListingOut], bool, str | None]:
+    """Набирає матчі з початку видачі Copart. Пагінацію UI робить лише merge."""
     expand = needs_expanded_fetch(filters)
-    if not expand:
-        lots, total, err = await copart_mod.search_lots(
-            makes=makes or None,
-            models=models or None,
-            year_from=filters.year_from,
-            year_to=filters.year_to,
-            max_odometer=filters.max_odometer_miles,
-            keyword=keyword,
-            damages=include or None,
-            exclude_damages=exclude or None,
-            acv_from=acv_from,
-            acv_to=acv_to,
-            page=page - 1,
-            page_size=per_page,
-        )
-        mapped = [x for x in (copart_lot_to_listing(lot) for lot in lots) if x]
-        mapped = _apply_strict_filters(mapped, filters)
-        return mapped, total, err
+    page_size = _EXPAND_PAGE_SIZE if expand else max(20, min(min_matches, _EXPAND_PAGE_SIZE))
+    max_pages = _EXPAND_MAX_API_PAGES if expand else max(1, math.ceil(min_matches / page_size))
 
-    # Timing/bid/… ріжуться після API — скануємо кілька сторінок, потім пагінуємо матчі.
-    need = page * per_page
     matched: list[ListingOut] = []
     seen: set[str] = set()
     last_err: str | None = None
     exhausted = False
-    for api_page in range(_EXPAND_MAX_API_PAGES):
+
+    for api_page in range(max_pages):
         lots, _api_total, err = await copart_mod.search_lots(
             makes=makes or None,
             models=models or None,
@@ -192,7 +172,7 @@ async def _fetch_copart(
             acv_from=acv_from,
             acv_to=acv_to,
             page=api_page,
-            page_size=_EXPAND_PAGE_SIZE,
+            page_size=page_size,
         )
         if err:
             last_err = err
@@ -205,21 +185,18 @@ async def _fetch_copart(
                 continue
             seen.add(item.id)
             matched.append(item)
-        if len(lots) < _EXPAND_PAGE_SIZE:
+        if len(lots) < page_size:
             exhausted = True
             break
-        if len(matched) >= need:
+        if len(matched) >= min_matches:
             break
     else:
         exhausted = True
 
-    page_items, total = _paginate_filtered(
-        matched, page=page, per_page=per_page, exhausted=exhausted
-    )
-    return page_items, total, last_err
+    return matched, exhausted, last_err
 
 
-async def _fetch_iaai(
+async def _collect_iaai(
     *,
     makes: list[str],
     models: list[str],
@@ -231,44 +208,22 @@ async def _fetch_iaai(
     acv_to: int | None,
     bid_from: int | None,
     bid_to: int | None,
-    page: int,
-    per_page: int,
-) -> tuple[list[ListingOut], int | None, str | None]:
-    # Без detail-сторінок: search HTML уже дає фото/пробіг/ACV (~2–3с разом з Copart).
-    # Damage facet у IAAI нестабільний — keyword + повний пост-фільтр.
-    size = 25 if per_page <= 25 else 50
+    min_matches: int,
+) -> tuple[list[ListingOut], bool, str | None]:
+    """Набирає матчі з початку видачі IAAI. Пагінацію UI робить лише merge."""
     iaai_keyword = keyword
     if not iaai_keyword and include:
         iaai_keyword = _IAAI_DAMAGE_KEYWORDS.get(include[0], include[0])
     expand = needs_expanded_fetch(filters) or bool(include or exclude)
-    if not expand:
-        lots, total, err = await iaai_mod.search_lots(
-            makes=makes or None,
-            models=models or None,
-            year_from=filters.year_from,
-            year_to=filters.year_to,
-            max_odometer=filters.max_odometer_miles,
-            keyword=iaai_keyword,
-            acv_from=acv_from,
-            acv_to=acv_to,
-            bid_from=bid_from,
-            bid_to=bid_to,
-            page=page,
-            page_size=size,
-            fetch_details=0,
-        )
-        mapped = [x for x in (iaai_lot_to_listing(lot) for lot in lots) if x]
-        mapped = _apply_strict_filters(mapped, filters)
-        return mapped, total, err
+    fetch_size = 100 if expand else (25 if min_matches <= 25 else 50)
+    max_pages = _EXPAND_MAX_API_PAGES if expand else max(1, math.ceil(min_matches / fetch_size))
 
-    need = page * per_page
     matched: list[ListingOut] = []
     seen: set[str] = set()
     last_err: str | None = None
     exhausted = False
-    # IAAI page_size з набору 25/50/100.
-    fetch_size = 100
-    for api_page in range(1, _EXPAND_MAX_API_PAGES + 1):
+
+    for api_page in range(1, max_pages + 1):
         lots, _api_total, err = await iaai_mod.search_lots(
             makes=makes or None,
             models=models or None,
@@ -298,15 +253,12 @@ async def _fetch_iaai(
         if len(lots) < fetch_size:
             exhausted = True
             break
-        if len(matched) >= need:
+        if len(matched) >= min_matches:
             break
     else:
         exhausted = True
 
-    page_items, total = _paginate_filtered(
-        matched, page=page, per_page=per_page, exhausted=exhausted
-    )
-    return page_items, total, last_err
+    return matched, exhausted, last_err
 
 
 async def _run_uncached(
@@ -322,15 +274,18 @@ async def _run_uncached(
     include, exclude = _damage_lists(filters)
     acv_from, acv_to, bid_from, bid_to = _money_bounds(filters)
 
+    # Кожне джерело дає пул з початку; UI-сторінку ріжемо один раз після interleave.
+    min_matches = page * per_page
+
     sources: list[SourceStatusOut] = []
     buckets: dict[str, list[ListingOut]] = {}
-    market_total = 0
+    exhausted_flags: list[bool] = []
     partial = False
 
     tasks: dict[str, asyncio.Task[Any]] = {}
     if "copart" in selected:
         tasks["copart"] = asyncio.create_task(
-            _fetch_copart(
+            _collect_copart(
                 makes=makes,
                 models=models,
                 filters=filters,
@@ -339,15 +294,12 @@ async def _run_uncached(
                 exclude=exclude,
                 acv_from=acv_from,
                 acv_to=acv_to,
-                bid_from=bid_from,
-                bid_to=bid_to,
-                page=page,
-                per_page=per_page,
+                min_matches=min_matches,
             )
         )
     if "iaai" in selected:
         tasks["iaai"] = asyncio.create_task(
-            _fetch_iaai(
+            _collect_iaai(
                 makes=makes,
                 models=models,
                 filters=filters,
@@ -358,8 +310,7 @@ async def _run_uncached(
                 acv_to=acv_to,
                 bid_from=bid_from,
                 bid_to=bid_to,
-                page=page,
-                per_page=per_page,
+                min_matches=min_matches,
             )
         )
 
@@ -372,27 +323,27 @@ async def _run_uncached(
             )
             partial = True
             buckets[name] = []
+            exhausted_flags.append(True)
             continue
-        mapped, total, err = result
+        matched, exhausted, err = result
         if err:
             sources.append(
-                SourceStatusOut(source=name, item_count=len(mapped), error=err[:200])
+                SourceStatusOut(source=name, item_count=len(matched), error=err[:200])
             )
             partial = True
         else:
-            sources.append(SourceStatusOut(source=name, item_count=len(mapped)))
-        buckets[name] = mapped
-        if total is not None:
-            market_total += int(total)
+            sources.append(SourceStatusOut(source=name, item_count=len(matched)))
+        buckets[name] = matched
+        exhausted_flags.append(bool(exhausted))
 
-    # Стабільний порядок джерел у статусах.
     sources.sort(key=lambda s: 0 if s.source == "copart" else 1)
 
     items = _interleave(*(buckets.get(name, []) for name in ("copart", "iaai")))
-    # Повторний гейт після merge — на випадок розʼїзду між джерелами.
     items = _apply_strict_filters(items, filters)
-    page_items = items[:per_page]
-    total = market_total if market_total > 0 else len(page_items)
+    exhausted = all(exhausted_flags) if exhausted_flags else True
+    page_items, total = _paginate_filtered(
+        items, page=page, per_page=per_page, exhausted=exhausted
+    )
     pages = max(1, math.ceil(total / per_page)) if total else 1
 
     return PaginatedListings(
@@ -403,7 +354,7 @@ async def _run_uncached(
         pages=pages,
         sources=sources,
         partial=partial,
-        market_total=market_total or None,
+        market_total=total or None,
     )
 
 
@@ -434,7 +385,6 @@ async def run_auction_search(
     try:
         data = await task
         _cache[key] = (time.monotonic() + _CACHE_TTL_SEC, data)
-        # Прибираємо протухлий кеш (обмеження памʼяті).
         if len(_cache) > 64:
             dead = [k for k, (exp, _) in _cache.items() if exp <= time.monotonic()]
             for k in dead:
