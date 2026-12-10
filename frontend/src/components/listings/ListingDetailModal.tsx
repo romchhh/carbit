@@ -128,9 +128,10 @@ export function ListingDetailModal({
         return;
       }
       let cancelled = false;
+      const abort = new AbortController();
       setPhotosLoading(true);
       void auctionSearch
-        .enrich(listingProp)
+        .enrich(listingProp, abort.signal)
         .then(enriched => {
           if (cancelled) return;
           const merged = keepListingMirrors(enriched, listingProp);
@@ -138,13 +139,14 @@ export function ListingDetailModal({
           onListingUpdate?.(merged);
         })
         .catch(() => {
-          /* лишаємо картку зі списку */
+          /* лишаємо картку зі списку / abort */
         })
         .finally(() => {
           if (!cancelled) setPhotosLoading(false);
         });
       return () => {
         cancelled = true;
+        abort.abort();
       };
     }
 

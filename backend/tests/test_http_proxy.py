@@ -10,10 +10,10 @@ from app.services.search import http_proxy
 
 @pytest.fixture(autouse=True)
 def _reset_proxy_caches() -> None:
-    http_proxy._list_cache = None
-    http_proxy._rotating_cache = None
-    http_proxy._sticky_cache = None
-    http_proxy._last_sticky_url = None
+    http_proxy._list_cache.clear()
+    http_proxy._rotating_cache.clear()
+    http_proxy._sticky_cache.clear()
+    http_proxy._last_sticky_url.clear()
     http_proxy._dead_until.clear()
     http_proxy._usage_cache = None
 
@@ -233,20 +233,41 @@ def test_dead_proxy_stays_in_cooldown():
     asyncio.run(run())
 
 
-def test_invalidate_refreshes_stale_list():
+def test_invalidate_reuses_cached_list():
     async def run():
         fetches = {"n": 0}
+        payload = {
+            "results": [
+                {
+                    "valid": True,
+                    "proxy_address": "10.0.0.1",
+                    "port": 8080,
+                    "username": "demo",
+                    "password": "secret",
+                    "country_code": "UA",
+                },
+                {
+                    "valid": True,
+                    "proxy_address": "10.0.0.2",
+                    "port": 8080,
+                    "username": "demo",
+                    "password": "secret",
+                    "country_code": "UA",
+                },
+            ]
+        }
 
-        async def fake_urls(*, force: bool = False) -> list[str]:
+        async def fake_json(*_args, **_kwargs):
             fetches["n"] += 1
-            return [f"http://demo:secret@10.0.0.{fetches['n']}:8080"]
+            return payload
 
         with (
             patch.object(http_proxy.settings, "SEARCH_PROXY_URL", ""),
             patch.object(http_proxy.settings, "OLX_PROXY_URL", ""),
             patch.object(http_proxy.settings, "WEBSHARE_API_KEY", "token"),
+            patch.object(http_proxy.settings, "WEBSHARE_PROXY_COUNTRY", "UA"),
             patch.object(http_proxy.settings, "WEBSHARE_PROXY_MODE", "direct"),
-            patch.object(http_proxy, "_webshare_direct_urls", new=fake_urls),
+            patch.object(http_proxy, "_webshare_json", new=fake_json),
             patch.object(http_proxy, "_webshare_rotating_url", new=AsyncMock(return_value=None)),
         ):
             first = await http_proxy.resolve_search_proxy_url(sticky=True)
@@ -255,7 +276,38 @@ def test_invalidate_refreshes_stale_list():
             second = await http_proxy.resolve_search_proxy_url(sticky=True)
         assert first != second
         assert after_first >= 1
-        assert fetches["n"] > after_first
+        # Список не скидаємо — ротація sticky без повторного Webshare API.
+        assert fetches["n"] == after_first
+
+    asyncio.run(run())
+
+
+def test_auction_proxy_defaults_to_webshare_country():
+    async def run():
+        payload = {
+            "results": [
+                {
+                    "valid": True,
+                    "proxy_address": "5.6.7.8",
+                    "port": 8000,
+                    "username": "demo",
+                    "password": "secret",
+                    "country_code": "UA",
+                },
+            ]
+        }
+        with (
+            patch.object(http_proxy.settings, "SEARCH_PROXY_URL", ""),
+            patch.object(http_proxy.settings, "OLX_PROXY_URL", ""),
+            patch.object(http_proxy.settings, "AUCTION_PROXY_URL", ""),
+            patch.object(http_proxy.settings, "WEBSHARE_API_KEY", "token"),
+            patch.object(http_proxy.settings, "WEBSHARE_PROXY_COUNTRY", "UA"),
+            patch.object(http_proxy.settings, "AUCTION_PROXY_COUNTRY", ""),
+            patch.object(http_proxy.settings, "WEBSHARE_PROXY_MODE", "direct"),
+            patch.object(http_proxy, "_webshare_json", new=AsyncMock(return_value=payload)),
+        ):
+            url = await http_proxy.resolve_auction_proxy_url(sticky=True)
+        assert url == "http://demo:secret@5.6.7.8:8000"
 
     asyncio.run(run())
 

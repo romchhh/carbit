@@ -13,9 +13,10 @@ import httpx
 from bs4 import BeautifulSoup
 
 from app.services.search.http_proxy import (
+    auction_proxy_country,
     httpx_proxy_kwargs,
     invalidate_sticky_proxy,
-    resolve_search_proxy_url,
+    resolve_auction_proxy_url,
 )
 
 logger = logging.getLogger(__name__)
@@ -303,9 +304,12 @@ def _parse_lots_html(html: str) -> tuple[list[dict[str, Any]], int | None]:
 
 
 async def fetch_detail(
-    client: httpx.AsyncClient, inventory_id: str
+    client: httpx.AsyncClient,
+    inventory_id: str,
+    *,
+    timeout: float = 25.0,
 ) -> dict[str, Any]:
-    r = await client.get(f"{BASE}/VehicleDetail/{inventory_id}", timeout=45.0)
+    r = await client.get(f"{BASE}/VehicleDetail/{inventory_id}", timeout=timeout)
     if r.status_code != 200:
         return {"error": f"HTTP {r.status_code}"}
 
@@ -514,7 +518,7 @@ async def search_lots(
         max_odometer=max_odometer,
         keyword=keyword,
     )
-    proxy = await resolve_search_proxy_url(sticky=True)
+    proxy = await resolve_auction_proxy_url(sticky=True)
     lots, total, err = await search_page(
         searches=searches,
         page=page,
@@ -526,8 +530,8 @@ async def search_lots(
         bid_to=bid_to,
     )
     if err and proxy:
-        invalidate_sticky_proxy()
-        proxy2 = await resolve_search_proxy_url(sticky=True)
+        invalidate_sticky_proxy(country=auction_proxy_country())
+        proxy2 = await resolve_auction_proxy_url(sticky=True)
         lots, total, err = await search_page(
             searches=searches,
             page=page,
@@ -540,7 +544,7 @@ async def search_lots(
         )
 
     if fetch_details > 0 and lots and not err:
-        proxy = await resolve_search_proxy_url(sticky=True)
+        proxy = await resolve_auction_proxy_url(sticky=True)
         headers = {
             "User-Agent": (
                 "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -558,12 +562,12 @@ async def search_lots(
                 trust_env=False,
                 **httpx_proxy_kwargs(proxy),
             ) as client:
-                await client.get(BASE, timeout=30.0)
+                await client.get(BASE, timeout=8.0)
                 for lot in lots[: max(0, fetch_details)]:
                     iid = lot.get("inventory_id")
                     if not iid:
                         continue
-                    detail = await fetch_detail(client, str(iid))
+                    detail = await fetch_detail(client, str(iid), timeout=25.0)
                     if detail and not detail.get("error"):
                         lot["detail"] = detail
         except Exception as exc:

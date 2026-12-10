@@ -61,6 +61,9 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
   const galleryRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    let cancelled = false;
+    const enrichAbort = new AbortController();
+
     params.then(p => {
       const listingId = normalizeListingIdParam(p.id);
       if (!listingId) {
@@ -87,6 +90,7 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
       listingsApi
         .get(listingId)
         .then(data => {
+          if (cancelled) return;
           const cached = loadRecentListings().find(item => item.id === data.id);
           const merged = keepListingMirrors(data, cached);
           setListing(merged);
@@ -102,13 +106,19 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
               (sd.gallery_enriched === true || (merged.images?.length ?? 0) > 1);
             if (!alreadyEnriched) {
               auctionSearch
-                .enrich(merged)
-                .then(fresh => setListing(prev => keepListingMirrors(fresh, prev, cached)))
+                .enrich(merged, enrichAbort.signal)
+                .then(fresh => {
+                  if (cancelled) return;
+                  setListing(prev => keepListingMirrors(fresh, prev, cached));
+                })
                 .catch(() => {});
             }
           } else if (listingShouldFetchGallery(merged)) {
             ensureListingGallery(merged)
-              .then(fresh => setListing(prev => keepListingMirrors(fresh, prev, cached)))
+              .then(fresh => {
+                if (cancelled) return;
+                setListing(prev => keepListingMirrors(fresh, prev, cached));
+              })
               .catch(() => {});
           } else if (
             data.source === "auto_ria" &&
@@ -116,11 +126,15 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
           ) {
             listingsApi
               .ensurePhotos(data.id)
-              .then(fresh => setListing(prev => keepListingMirrors(fresh, prev, cached)))
+              .then(fresh => {
+                if (cancelled) return;
+                setListing(prev => keepListingMirrors(fresh, prev, cached));
+              })
               .catch(() => {});
           }
         })
         .catch(() => {
+          if (cancelled) return;
           const cached = loadRecentListings().find(item => item.id === listingId);
           if (cached) {
             setListing(cached);
@@ -131,11 +145,20 @@ export default function ListingDetailPage({ params }: { params: Promise<{ id: st
           setListing(null);
           setNotFound(true);
         })
-        .finally(() => setLoading(false));
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
       if (user) {
-        favoritesApi.check(listingId).then(r => setIsFavorite(r.is_favorite)).catch(() => {});
+        favoritesApi.check(listingId).then(r => {
+          if (!cancelled) setIsFavorite(r.is_favorite);
+        }).catch(() => {});
       }
     });
+
+    return () => {
+      cancelled = true;
+      enrichAbort.abort();
+    };
   }, [params, user, router]);
 
   const scrollToPhoto = useCallback((index: number) => {

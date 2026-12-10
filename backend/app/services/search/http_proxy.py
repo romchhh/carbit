@@ -27,10 +27,11 @@ _STICKY_TTL_SECONDS = 180
 _DEAD_TTL_SECONDS = 20 * 60
 _GB = 1024**3
 
-_rotating_cache: tuple[float, str] | None = None
-_sticky_cache: tuple[float, str] | None = None
-_last_sticky_url: str | None = None
-_list_cache: tuple[float, list[str]] | None = None
+# Кеш за country_code (ua / us / …), щоб UA-пошук і US-аукціони не ділили один sticky IP.
+_rotating_cache: dict[str, tuple[float, str]] = {}
+_sticky_cache: dict[str, tuple[float, str]] = {}
+_last_sticky_url: dict[str, str] = {}
+_list_cache: dict[str, tuple[float, list[str]]] = {}
 _dead_until: dict[str, float] = {}
 _usage_cache: tuple[float, "WebshareUsage"] | None = None
 _USAGE_TTL_SECONDS = 120.0
@@ -90,13 +91,19 @@ def proxy_configured() -> bool:
     return bool(_explicit_proxy_url() or _webshare_api_key())
 
 
-def invalidate_sticky_proxy() -> None:
-    """Мертвий IP у cooldown, список оновлюємо з API — Webshare часто міняє вузли."""
-    global _sticky_cache, _list_cache
-    if _last_sticky_url:
-        _mark_dead(_last_sticky_url)
-    _sticky_cache = None
-    _list_cache = None
+def invalidate_sticky_proxy(*, country: str | None = None) -> None:
+    """Мертвий sticky IP у cooldown; список Webshare лишаємо в кеші (швидка ротація)."""
+    key = _normalize_country(country) if country else None
+    if key:
+        last = _last_sticky_url.get(key)
+        if last:
+            _mark_dead(last)
+        _sticky_cache.pop(key, None)
+        return
+    for sticky_key, last in list(_last_sticky_url.items()):
+        if last:
+            _mark_dead(last)
+        _sticky_cache.pop(sticky_key, None)
 
 
 def is_proxy_tunnel_failure(exc: BaseException | str) -> bool:
@@ -138,9 +145,27 @@ def _proxy_url(username: str, password: str, host: str, port: int) -> str:
     return f"http://{user}:{secret}@{host}:{int(port)}"
 
 
-def _country_code() -> str:
-    raw = (settings.WEBSHARE_PROXY_COUNTRY or "UA").strip() or "UA"
-    return raw.lower()
+def _normalize_country(raw: str | None) -> str:
+    text = (raw or "").strip().lower() or "ua"
+    return text
+
+
+def _country_code(override: str | None = None) -> str:
+    if override:
+        return _normalize_country(override)
+    return _normalize_country(settings.WEBSHARE_PROXY_COUNTRY or "UA")
+
+
+def auction_proxy_country() -> str:
+    """Країна Webshare для аукціонів: AUCTION_PROXY_COUNTRY або WEBSHARE_PROXY_COUNTRY."""
+    raw = (getattr(settings, "AUCTION_PROXY_COUNTRY", None) or "").strip()
+    if raw:
+        return _normalize_country(raw)
+    return _country_code()
+
+
+def _auction_country_code() -> str:
+    return auction_proxy_country()
 
 
 def _cache_get(cache: tuple[float, Any] | None, ttl: float) -> Any | None:
@@ -152,6 +177,11 @@ def _cache_get(cache: tuple[float, Any] | None, ttl: float) -> Any | None:
 def _proxy_mode() -> str:
     raw = (getattr(settings, "WEBSHARE_PROXY_MODE", None) or "direct").strip().lower()
     return "rotate" if raw in {"rotate", "rotating", "backbone"} else "direct"
+
+
+def _auction_explicit_proxy_url() -> str | None:
+    text = (getattr(settings, "AUCTION_PROXY_URL", None) or "").strip()
+    return text or None
 
 
 def _mark_dead(url: str) -> None:
@@ -182,40 +212,72 @@ def _pick_direct_url(
     return random.choice(pool) if pool else None
 
 
-async def resolve_search_proxy_url(*, sticky: bool = False) -> str | None:
+async def resolve_search_proxy_url(
+    *,
+    sticky: bool = False,
+    country: str | None = None,
+) -> str | None:
     """Direct Proxy List (IP:port). Rotate-endpoint — лише якщо список порожній."""
-    global _sticky_cache, _last_sticky_url
     explicit = _explicit_proxy_url()
     if explicit:
         return explicit
     if not _webshare_api_key():
         return None
+    return await _resolve_webshare_proxy(
+        sticky=sticky,
+        country=_country_code(country),
+    )
 
+
+async def resolve_auction_proxy_url(*, sticky: bool = True) -> str | None:
+    """Проксі для Copart/IAAI: окремий URL або Webshare з країною US (не UA)."""
+    auction_explicit = _auction_explicit_proxy_url()
+    if auction_explicit:
+        return auction_explicit
+    # Загальний SEARCH_PROXY_URL / OLX_PROXY_URL теж годиться як проксі.
+    shared = _explicit_proxy_url()
+    if shared:
+        return shared
+    if not _webshare_api_key():
+        logger.warning(
+            "Auction requests without proxy — set WEBSHARE_API_KEY or AUCTION_PROXY_URL"
+        )
+        return None
+    return await _resolve_webshare_proxy(
+        sticky=sticky,
+        country=_auction_country_code(),
+    )
+
+
+async def _resolve_webshare_proxy(*, sticky: bool, country: str) -> str | None:
+    country_key = _normalize_country(country)
     blocked = _cooldown_set()
     if sticky:
-        cached = _cache_get(_sticky_cache, _STICKY_TTL_SECONDS)
+        cached = _cache_get(_sticky_cache.get(country_key), _STICKY_TTL_SECONDS)
         if cached and cached not in blocked:
             return cached
-        if _last_sticky_url:
-            blocked.add(_last_sticky_url)
+        last = _last_sticky_url.get(country_key)
+        if last:
+            blocked.add(last)
 
     chosen: str | None = None
     if _proxy_mode() == "direct":
-        urls = await _webshare_direct_urls()
+        urls = await _webshare_direct_urls(country=country_key)
         chosen = _pick_direct_url(urls, exclude=blocked)
         if not chosen:
-            urls = await _webshare_direct_urls(force=True)
+            urls = await _webshare_direct_urls(country=country_key, force=True)
             chosen = _pick_direct_url(urls, exclude=blocked)
         if chosen:
             live = sum(1 for item in urls if item not in blocked)
             logger.debug(
-                "Webshare direct proxy %s live=%s/%s",
+                "Webshare direct proxy %s country=%s live=%s/%s",
                 redact_proxy_url(chosen),
+                country_key.upper(),
                 live,
                 len(urls),
             )
     if not chosen:
-        rotating = await _webshare_rotating_url()
+        rotating = await _webshare_rotating_url(country=country_key)
         chosen = rotating
         if rotating and sticky:
             parsed = urlparse(rotating)
@@ -230,14 +292,14 @@ async def resolve_search_proxy_url(*, sticky: bool = False) -> str | None:
                 parsed.port or 80,
             )
     if sticky and chosen:
-        _sticky_cache = (time.monotonic(), chosen)
-        _last_sticky_url = chosen
+        _sticky_cache[country_key] = (time.monotonic(), chosen)
+        _last_sticky_url[country_key] = chosen
     return chosen
 
 
-async def _webshare_rotating_url() -> str | None:
-    global _rotating_cache
-    cached = _cache_get(_rotating_cache, _CRED_TTL_SECONDS)
+async def _webshare_rotating_url(*, country: str | None = None) -> str | None:
+    country_key = _country_code(country)
+    cached = _cache_get(_rotating_cache.get(country_key), _CRED_TTL_SECONDS)
     if cached:
         return cached
 
@@ -248,21 +310,23 @@ async def _webshare_rotating_url() -> str | None:
     password = str(payload.get("password") or "").strip()
     if not username or not password:
         return None
-    country = _country_code()
-    url = _proxy_url(f"{username}-{country}-rotate", password, "p.webshare.io", 80)
-    _rotating_cache = (time.monotonic(), url)
-    logger.info("Webshare rotating proxy ready country=%s", country.upper())
+    url = _proxy_url(f"{username}-{country_key}-rotate", password, "p.webshare.io", 80)
+    _rotating_cache[country_key] = (time.monotonic(), url)
+    logger.info("Webshare rotating proxy ready country=%s", country_key.upper())
     return url
 
 
-async def _webshare_direct_urls(*, force: bool = False) -> list[str]:
-    global _list_cache
+async def _webshare_direct_urls(
+    *,
+    force: bool = False,
+    country: str | None = None,
+) -> list[str]:
+    country_key = _country_code(country)
     if not force:
-        cached = _cache_get(_list_cache, _LIST_TTL_SECONDS)
+        cached = _cache_get(_list_cache.get(country_key), _LIST_TTL_SECONDS)
         if cached:
             return list(cached)
 
-    country = _country_code()
     payload = await _webshare_json(
         "GET",
         _WEBSHARE_LIST_URL,
@@ -270,7 +334,7 @@ async def _webshare_direct_urls(*, force: bool = False) -> list[str]:
             "mode": "direct",
             "page": 1,
             "page_size": 100,
-            "country_code__in": country.upper(),
+            "country_code__in": country_key.upper(),
         },
     )
     if not isinstance(payload, dict) or not payload.get("results"):
@@ -287,25 +351,42 @@ async def _webshare_direct_urls(*, force: bool = False) -> list[str]:
         )
     if not isinstance(payload, dict):
         return []
-    urls: list[str] = []
-    for row in payload.get("results") or []:
-        if not isinstance(row, dict) or row.get("valid") is False:
-            continue
-        row_country = str(row.get("country_code") or "").strip().lower()
-        if row_country and row_country != country:
-            continue
-        host = str(row.get("proxy_address") or "").strip()
-        if not host or host == "p.webshare.io":
-            continue
-        port = row.get("port") or 80
-        username = str(row.get("username") or "").strip()
-        password = str(row.get("password") or "").strip()
-        if not username or not password:
-            continue
-        urls.append(_proxy_url(username, password, host, int(port)))
+
+    def _urls_from_rows(*, require_country: bool) -> list[str]:
+        out: list[str] = []
+        for row in payload.get("results") or []:
+            if not isinstance(row, dict) or row.get("valid") is False:
+                continue
+            row_country = str(row.get("country_code") or "").strip().lower()
+            if require_country and row_country and row_country != country_key:
+                continue
+            host = str(row.get("proxy_address") or "").strip()
+            if not host or host == "p.webshare.io":
+                continue
+            port = row.get("port") or 80
+            username = str(row.get("username") or "").strip()
+            password = str(row.get("password") or "").strip()
+            if not username or not password:
+                continue
+            out.append(_proxy_url(username, password, host, int(port)))
+        return out
+
+    urls = _urls_from_rows(require_country=True)
+    if not urls:
+        urls = _urls_from_rows(require_country=False)
+        if urls:
+            logger.info(
+                "Webshare Proxy List: no %s nodes, using mixed countries count=%s",
+                country_key.upper(),
+                len(urls),
+            )
     if urls:
-        _list_cache = (time.monotonic(), urls)
-        logger.info("Webshare Proxy List loaded count=%s country=%s", len(urls), country.upper())
+        _list_cache[country_key] = (time.monotonic(), urls)
+        logger.info(
+            "Webshare Proxy List loaded count=%s country=%s",
+            len(urls),
+            country_key.upper(),
+        )
     return list(urls)
 
 

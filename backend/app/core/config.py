@@ -95,6 +95,10 @@ class Settings(BaseSettings):
     SEARCH_PROXY_URL: str = ""
     # Залишок трафіку Webshare, %: сповіщення в Telegram
     WEBSHARE_BANDWIDTH_WARN_REMAINING: str = "50,20,5"
+    # Copart / IAAI: окремий проксі або Webshare (за замовчуванням ті самі UA-ноди)
+    AUCTION_PROXY_URL: str = ""
+    # Порожньо = WEBSHARE_PROXY_COUNTRY (зазвичай UA). Copart/IAAI з UA IP ок.
+    AUCTION_PROXY_COUNTRY: str = ""
 
     # База ДАІ (baza-gai.com.ua) — VIN / номери
     BAZA_GAI_API_KEY: str = ""

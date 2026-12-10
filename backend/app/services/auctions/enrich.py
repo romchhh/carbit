@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from typing import Any
 
@@ -13,9 +12,11 @@ from app.services.auctions import copart as copart_mod
 from app.services.auctions import iaai as iaai_mod
 from app.services.auctions.mapper import copart_lot_to_listing, iaai_lot_to_listing
 from app.services.search.http_proxy import (
+    auction_proxy_country,
     httpx_proxy_kwargs,
     invalidate_sticky_proxy,
-    resolve_search_proxy_url,
+    is_proxy_tunnel_failure,
+    resolve_auction_proxy_url,
 )
 
 logger = logging.getLogger(__name__)
@@ -132,7 +133,7 @@ async def _enrich_iaai(listing: ListingOut) -> ListingOut:
     if not inventory_id:
         return listing
 
-    proxy = await resolve_search_proxy_url(sticky=True)
+    proxy = await resolve_auction_proxy_url(sticky=True)
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -143,18 +144,35 @@ async def _enrich_iaai(listing: ListingOut) -> ListingOut:
         "Accept-Language": "en-US,en;q=0.9",
         "Referer": "https://www.iaai.com/Search",
     }
-    try:
+
+    async def _fetch(p: str | None) -> dict[str, Any] | None:
         async with httpx.AsyncClient(
             headers=headers,
             follow_redirects=True,
             trust_env=False,
-            **httpx_proxy_kwargs(proxy),
+            **httpx_proxy_kwargs(p),
         ) as client:
-            await client.get(iaai_mod.BASE, timeout=20.0)
-            detail = await iaai_mod.fetch_detail(client, inventory_id)
+            # Короткий warmup достатній для cookies; деталі — окремий GET.
+            try:
+                await client.get(iaai_mod.BASE, timeout=8.0)
+            except Exception:
+                pass
+            return await iaai_mod.fetch_detail(client, inventory_id, timeout=25.0)
+
+    detail: dict[str, Any] | None = None
+    try:
+        detail = await _fetch(proxy)
     except Exception as exc:
         logger.warning("IAAI enrich failed id=%s: %s", inventory_id, exc)
-        return listing
+        if proxy and is_proxy_tunnel_failure(exc):
+            invalidate_sticky_proxy(country=auction_proxy_country())
+            try:
+                detail = await _fetch(await resolve_auction_proxy_url(sticky=True))
+            except Exception as retry_exc:
+                logger.warning("IAAI enrich retry failed id=%s: %s", inventory_id, retry_exc)
+                return listing
+        else:
+            return listing
 
     if not detail or detail.get("error"):
         return listing
@@ -196,19 +214,20 @@ async def _enrich_copart(listing: ListingOut) -> ListingOut:
     if not lot_no:
         return listing
 
-    proxy = await resolve_search_proxy_url(sticky=True)
-
-    async def _images(p: str | None) -> list[str]:
-        return await copart_mod.fetch_lot_images(lot_no, proxy=p)
-
-    async def _details(p: str | None) -> dict[str, Any] | None:
-        return await copart_mod.fetch_lot_details(lot_no, proxy=p)
-
-    images, details = await asyncio.gather(_images(proxy), _details(proxy))
-    if not images and not details and proxy:
-        invalidate_sticky_proxy()
-        proxy2 = await resolve_search_proxy_url(sticky=True)
-        images, details = await asyncio.gather(_images(proxy2), _details(proxy2))
+    proxy = await resolve_auction_proxy_url(sticky=True)
+    images, details, err = await copart_mod.fetch_lot_enrichment(lot_no, proxy=proxy)
+    should_retry = bool(
+        proxy
+        and (
+            (err and is_proxy_tunnel_failure(err))
+            or (err and err.startswith("copart_http_"))
+            or (not images and not details and err)
+        )
+    )
+    if should_retry:
+        invalidate_sticky_proxy(country=auction_proxy_country())
+        proxy2 = await resolve_auction_proxy_url(sticky=True)
+        images, details, err = await copart_mod.fetch_lot_enrichment(lot_no, proxy=proxy2)
 
     mapped: ListingOut | None = None
     if isinstance(details, dict) and details:

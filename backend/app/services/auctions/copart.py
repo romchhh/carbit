@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 from urllib.parse import unquote
 
 import httpx
 
-from app.services.search.http_proxy import httpx_proxy_kwargs, resolve_search_proxy_url
+from app.services.search.http_proxy import (
+    auction_proxy_country,
+    httpx_proxy_kwargs,
+    invalidate_sticky_proxy,
+    resolve_auction_proxy_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,8 +70,8 @@ def build_filter(
     return flt
 
 
-async def _prime_session(client: httpx.AsyncClient) -> None:
-    r = await client.get(BASE, timeout=20.0)
+async def _prime_session(client: httpx.AsyncClient, *, timeout: float = 12.0) -> None:
+    r = await client.get(BASE, timeout=timeout)
     xsrf = r.cookies.get("XSRF-TOKEN")
     if xsrf:
         client.headers["X-XSRF-TOKEN"] = unquote(xsrf)
@@ -165,15 +171,13 @@ async def search_lots(
         acv_from=acv_from,
         acv_to=acv_to,
     )
-    proxy = await resolve_search_proxy_url(sticky=True)
+    proxy = await resolve_auction_proxy_url(sticky=True)
     lots, total, err = await search_page(
         flt=flt, page=page, page_size=page_size, proxy=proxy, keyword=keyword
     )
     if err and proxy:
-        from app.services.search.http_proxy import invalidate_sticky_proxy
-
-        invalidate_sticky_proxy()
-        proxy2 = await resolve_search_proxy_url(sticky=True)
+        invalidate_sticky_proxy(country=auction_proxy_country())
+        proxy2 = await resolve_auction_proxy_url(sticky=True)
         lots, total, err = await search_page(
             flt=flt,
             page=page,
@@ -264,29 +268,7 @@ def _copart_headers(lot_no: str) -> dict[str, str]:
     }
 
 
-async def fetch_lot_details(
-    lot_number: str,
-    *,
-    proxy: str | None = None,
-) -> dict[str, Any] | None:
-    """Деталі лота: GET /public/data/lotdetails/solr/{lot}."""
-    lot_no = str(lot_number or "").strip()
-    if not lot_no:
-        return None
-    url = f"{BASE}/public/data/lotdetails/solr/{lot_no}"
-    try:
-        async with httpx.AsyncClient(
-            headers=_copart_headers(lot_no),
-            follow_redirects=True,
-            trust_env=False,
-            **httpx_proxy_kwargs(proxy),
-        ) as client:
-            await _prime_session(client)
-            r = await client.get(url, timeout=30.0)
-    except Exception as exc:
-        logger.warning("Copart lotDetails failed lot=%s: %s", lot_no, exc)
-        return None
-
+def _parse_lot_details_response(r: httpx.Response) -> dict[str, Any] | None:
     ctype = (r.headers.get("content-type") or "").lower()
     if r.status_code != 200 or "json" not in ctype:
         return None
@@ -300,18 +282,22 @@ async def fetch_lot_details(
     return details if isinstance(details, dict) else None
 
 
-async def fetch_lot_images(
+async def fetch_lot_enrichment(
     lot_number: str,
     *,
     proxy: str | None = None,
     country: str = "USA",
-) -> list[str]:
-    """Повна галерея лота: /public/data/lotdetails/solr/lotImages/{lot}/{country}."""
+) -> tuple[list[str], dict[str, Any] | None, str | None]:
+    """Один клієнт + один prime: галерея і деталі паралельно.
+
+    Повертає (images, details, error). error — текст для ротації проксі.
+    """
     lot_no = str(lot_number or "").strip()
     if not lot_no:
-        return []
+        return [], None, "empty_lot"
     cc = (country or "USA").strip().upper() or "USA"
-    url = f"{BASE}/public/data/lotdetails/solr/lotImages/{lot_no}/{cc}"
+    details_url = f"{BASE}/public/data/lotdetails/solr/{lot_no}"
+    images_url = f"{BASE}/public/data/lotdetails/solr/lotImages/{lot_no}/{cc}"
     try:
         async with httpx.AsyncClient(
             headers=_copart_headers(lot_no),
@@ -319,17 +305,51 @@ async def fetch_lot_images(
             trust_env=False,
             **httpx_proxy_kwargs(proxy),
         ) as client:
-            await _prime_session(client)
-            r = await client.get(url, timeout=30.0)
+            await _prime_session(client, timeout=12.0)
+            details_r, images_r = await asyncio.gather(
+                client.get(details_url, timeout=20.0),
+                client.get(images_url, timeout=20.0),
+            )
     except Exception as exc:
-        logger.warning("Copart lotImages failed lot=%s: %s", lot_no, exc)
-        return []
+        logger.warning("Copart lot enrich failed lot=%s: %s", lot_no, exc)
+        return [], None, str(exc)
 
-    ctype = (r.headers.get("content-type") or "").lower()
-    if r.status_code != 200 or "json" not in ctype:
-        return []
-    try:
-        data = r.json()
-    except Exception:
-        return []
-    return _image_urls_from_lot_images_payload(data)
+    details = _parse_lot_details_response(details_r)
+    images: list[str] = []
+    ctype = (images_r.headers.get("content-type") or "").lower()
+    if images_r.status_code == 200 and "json" in ctype:
+        try:
+            images = _image_urls_from_lot_images_payload(images_r.json())
+        except Exception:
+            images = []
+
+    blocked = details_r.status_code in (401, 403, 429, 503) or images_r.status_code in (
+        401,
+        403,
+        429,
+        503,
+    )
+    if blocked:
+        return images, details, f"copart_http_{details_r.status_code}/{images_r.status_code}"
+    return images, details, None
+
+
+async def fetch_lot_details(
+    lot_number: str,
+    *,
+    proxy: str | None = None,
+) -> dict[str, Any] | None:
+    """Деталі лота (окремий виклик; для модалки краще fetch_lot_enrichment)."""
+    _, details, _ = await fetch_lot_enrichment(lot_number, proxy=proxy)
+    return details
+
+
+async def fetch_lot_images(
+    lot_number: str,
+    *,
+    proxy: str | None = None,
+    country: str = "USA",
+) -> list[str]:
+    """Повна галерея лота (окремий виклик; для модалки краще fetch_lot_enrichment)."""
+    images, _, _ = await fetch_lot_enrichment(lot_number, proxy=proxy, country=country)
+    return images
