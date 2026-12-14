@@ -156,7 +156,7 @@ async def main() -> None:
     while True:
         await beat("worker")
         settings = await get_parser_settings()
-        interval = int(settings.get("interval_seconds", 900))
+        interval = int(settings.get("interval_seconds", 300))
         try:
             await run_billing_once()
         except Exception:

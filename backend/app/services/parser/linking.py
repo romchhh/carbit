@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import timedelta
+
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,6 +9,10 @@ from app.core.timezone import as_kyiv, now_kyiv
 from app.models.models import Listing, Notification, NotificationType, SearchListing, SearchQuery, User
 from app.services.notifications.freshness import is_listing_fresh_for_notification
 from app.services.notifications.service import notify_monitor_listing_after_link
+
+# AUTO.RIA часто оновлює refreshed_at кілька разів на день (бамп у топі).
+# Без cooldown один і той самий лот летить у Telegram знову й знову.
+RENNOTIFY_COOLDOWN = timedelta(hours=12)
 
 
 async def link_listing_to_search(
@@ -180,11 +186,14 @@ async def _maybe_renotify_bump(
     ):
         return False, False
 
+    if bump_at is None:
+        return False, False
+
+    # Будь-який успішний TG по цьому лоту (не лише цей search) — щоб не дублювати.
     latest = await db.scalar(
         select(Notification)
         .where(
             Notification.user_id == search.user_id,
-            Notification.search_id == search.id,
             Notification.listing_id == listing_id,
             Notification.type == NotificationType.listing_match,
             Notification.sent_telegram.is_(True),
@@ -194,9 +203,12 @@ async def _maybe_renotify_bump(
     )
     if latest:
         try:
-            if bump_at is None:
+            latest_at = as_kyiv(latest.created_at)
+            bump_dt = as_kyiv(bump_at)
+            if latest_at >= bump_dt:
                 return False, False
-            if as_kyiv(latest.created_at) >= as_kyiv(bump_at):
+            # Свіжий бамп, але TG уже був недавно — не спамимо.
+            if now_kyiv() - latest_at < RENNOTIFY_COOLDOWN:
                 return False, False
         except Exception:
             return False, False

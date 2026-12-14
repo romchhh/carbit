@@ -13,9 +13,10 @@ SETTINGS_KEY = "parser:settings"
 CACHE_PREFIX = "parser:cache:"
 DEFAULT_SETTINGS = {
     "enabled": True,
-    "interval_seconds": 900,
+    # Моніторинг нових авто: 5 хв (коридор 5–10 хв).
+    "interval_seconds": 300,
     "max_listings_per_group": 150,
-    "cache_ttl_seconds": 1800,
+    "cache_ttl_seconds": 600,
     "notify_telegram": True,
     "telegram_enabled": True,
     "telegram_history_limit": 500,

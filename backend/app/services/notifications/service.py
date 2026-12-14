@@ -543,6 +543,32 @@ async def notify_monitor_listing_after_link(
     if not (user.telegram_connected and user.telegram_id):
         return False
 
+    # Захист від дублів: той самий listing уже успішно пішов у TG недавно.
+    from datetime import timedelta
+
+    from sqlalchemy import desc, select
+
+    recent_tg = await db.scalar(
+        select(Notification)
+        .where(
+            Notification.user_id == user.id,
+            Notification.listing_id == listing.id,
+            Notification.type == NotificationType.listing_match,
+            Notification.sent_telegram.is_(True),
+            Notification.created_at >= now_kyiv() - timedelta(hours=12),
+        )
+        .order_by(desc(Notification.created_at))
+        .limit(1)
+    )
+    if recent_tg is not None:
+        logger.info(
+            "Skip monitor Telegram duplicate listing=%s user=%s (sent %s)",
+            listing.id,
+            user.id,
+            recent_tg.created_at,
+        )
+        return True
+
     max_hours = monitor_telegram_window_hours(
         settings.get("notification_max_published_hours", 6)
     )

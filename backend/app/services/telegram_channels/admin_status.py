@@ -24,7 +24,7 @@ async def get_telegram_worker_status() -> dict:
 
     poll = int(settings.get("telegram_worker_poll_seconds") or 3)
     sync = int(settings.get("telegram_channel_sync_seconds") or 45)
-    scheduler = int(settings.get("interval_seconds") or 900)
+    scheduler = int(settings.get("interval_seconds") or 300)
 
     return {
         "telegram_enabled": bool(app_settings.TELEGRAM_ENABLED and settings.get("telegram_enabled", True)),

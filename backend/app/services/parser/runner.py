@@ -63,7 +63,7 @@ async def _deliver_monitor_telegram_for_searches(
 
 
 def _monitor_cache_ttl(settings: dict) -> int:
-    interval = int(settings.get("interval_seconds") or 900)
+    interval = int(settings.get("interval_seconds") or 300)
     configured = int(settings.get("cache_ttl_seconds") or 1800)
     # Не довше половини інтервалу циклу і не більше 5 хв — достатньо для dedupe.
     return min(configured, max(60, interval // 2), 300)

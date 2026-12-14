@@ -319,7 +319,7 @@ async def parser_stats(db: AsyncSession = Depends(get_db), _admin=Depends(get_cu
     estimate_raw = estimate_monitor_daily_api(
         ["auto_ria", "olx"],
         category="all",
-        interval_seconds=int(settings.get("interval_seconds") or 900),
+        interval_seconds=int(settings.get("interval_seconds") or 300),
     )
     return ParserStatsOut(
         active_searches=active or 0,
@@ -474,7 +474,7 @@ async def get_parser_search_detail(
     estimate_raw = estimate_monitor_daily_api(
         [str(s) for s in sources] if sources else None,
         category=category,
-        interval_seconds=int(settings.get("interval_seconds") or 900),
+        interval_seconds=int(settings.get("interval_seconds") or 300),
     )
 
     return AdminSearchDetailOut(

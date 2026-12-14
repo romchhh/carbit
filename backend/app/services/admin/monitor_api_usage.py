@@ -269,7 +269,7 @@ def estimate_monitor_daily_api(
     sources: list[str] | None,
     *,
     category: str = "all",
-    interval_seconds: int = 900,
+    interval_seconds: int = 300,
     cache_hit_ratio: float = 0.0,
 ) -> dict[str, Any]:
     """Оцінка API на добу для одного моніторингу (одна filter-група)."""
