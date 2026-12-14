@@ -1,18 +1,19 @@
 from __future__ import annotations
 
-from datetime import timedelta
-
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timezone import as_kyiv, now_kyiv
 from app.models.models import Listing, Notification, NotificationType, SearchListing, SearchQuery, User
 from app.services.notifications.freshness import is_listing_fresh_for_notification
-from app.services.notifications.service import notify_monitor_listing_after_link
+from app.services.notifications.service import (
+    MONITOR_LISTING_RENNOTIFY_COOLDOWN,
+    notify_monitor_listing_after_link,
+)
 
 # AUTO.RIA часто оновлює refreshed_at кілька разів на день (бамп у топі).
 # Без cooldown один і той самий лот летить у Telegram знову й знову.
-RENNOTIFY_COOLDOWN = timedelta(hours=12)
+RENNOTIFY_COOLDOWN = MONITOR_LISTING_RENNOTIFY_COOLDOWN
 
 
 async def link_listing_to_search(

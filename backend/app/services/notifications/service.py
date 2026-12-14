@@ -39,6 +39,9 @@ from app.services.telegram.client import (
 )
 from app.services.telegram_channels.mapper import fix_telegram_listing_url
 
+# AUTO.RIA бампи / повторні fetch: не слати той самий лот у TG частіше ніж раз на 12 год.
+MONITOR_LISTING_RENNOTIFY_COOLDOWN = timedelta(hours=12)
+
 logger = logging.getLogger(__name__)
 
 
@@ -544,8 +547,6 @@ async def notify_monitor_listing_after_link(
         return False
 
     # Захист від дублів: той самий listing уже успішно пішов у TG недавно.
-    from datetime import timedelta
-
     from sqlalchemy import desc, select
 
     recent_tg = await db.scalar(
@@ -555,7 +556,7 @@ async def notify_monitor_listing_after_link(
             Notification.listing_id == listing.id,
             Notification.type == NotificationType.listing_match,
             Notification.sent_telegram.is_(True),
-            Notification.created_at >= now_kyiv() - timedelta(hours=12),
+            Notification.created_at >= now_kyiv() - MONITOR_LISTING_RENNOTIFY_COOLDOWN,
         )
         .order_by(desc(Notification.created_at))
         .limit(1)

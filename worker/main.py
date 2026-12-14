@@ -157,6 +157,7 @@ async def main() -> None:
         await beat("worker")
         settings = await get_parser_settings()
         interval = int(settings.get("interval_seconds", 300))
+        cycle_started = asyncio.get_running_loop().time()
         try:
             await run_billing_once()
         except Exception:
@@ -166,8 +167,18 @@ async def main() -> None:
         except Exception:
             logger.exception("Parser cycle failed")
         await beat("worker")
-        logger.info("Sleeping %s seconds", interval)
-        await asyncio.sleep(interval)
+        # Не додаємо повний interval після довгого циклу — інакше Zeekr чекає 30+ хв.
+        from app.services.parser.runner import next_cycle_sleep_seconds
+
+        elapsed = asyncio.get_running_loop().time() - cycle_started
+        sleep_for = next_cycle_sleep_seconds(interval, elapsed)
+        logger.info(
+            "Cycle elapsed %.0fs — sleeping %ss (interval %ss)",
+            elapsed,
+            sleep_for,
+            interval,
+        )
+        await asyncio.sleep(sleep_for)
 
 
 if __name__ == "__main__":

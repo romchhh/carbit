@@ -35,6 +35,8 @@ class NotifyMonitorInvariantTests(unittest.IsolatedAsyncioTestCase):
         note.payload = {}
 
         db = AsyncMock()
+        # Немає недавнього TG-дубля (12h cooldown) → створюємо notification.
+        db.scalar = AsyncMock(return_value=None)
 
         with (
             patch(

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from datetime import datetime
 
-from app.core.timezone import format_kyiv, now_kyiv
+from app.core.timezone import as_kyiv, format_kyiv, now_kyiv
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +40,67 @@ from app.services.telegram_channels.cycle import run_telegram_channels_cycle
 logger = logging.getLogger(__name__)
 
 UpsertedListing = tuple[ListingOut, Listing]
+
+# Паралельні групи + ліміт роботи за один тік → сповіщення ближче до interval,
+# а не «чекати повний прохід усіх моніторингів 20–30 хв».
+_GROUP_CONCURRENCY = 3
+
+
+def cycle_work_budget_seconds(interval_seconds: int | None) -> int:
+    """Скільки секунд обробляти групи за один scheduler-тік."""
+    try:
+        raw = 300 if interval_seconds is None else int(interval_seconds)
+    except (TypeError, ValueError):
+        raw = 300
+    interval = max(60, raw)
+    return max(180, min(interval * 2, 600))
+
+
+def next_cycle_sleep_seconds(
+    interval_seconds: int | None,
+    elapsed_seconds: float,
+    *,
+    min_sleep: int = 15,
+) -> int:
+    """Пауза до наступного тіка: interval мінус уже витрачений час циклу."""
+    try:
+        raw = 300 if interval_seconds is None else int(interval_seconds)
+    except (TypeError, ValueError):
+        raw = 300
+    interval = max(60, raw)
+    remaining = int(interval - max(0.0, float(elapsed_seconds)))
+    return max(int(min_sleep), remaining)
+
+
+def group_concurrency_for_db(database_url: str | None = None) -> int:
+    """SQLite погано тримає паралельні commit — лишаємо 1; Postgres — пул."""
+    from app.core.config import settings
+
+    url = (database_url if database_url is not None else settings.DATABASE_URL) or ""
+    if str(url).lower().startswith("sqlite"):
+        return 1
+    return _GROUP_CONCURRENCY
+
+
+def sort_groups_by_staleness(
+    groups: list[FilterGroup],
+    checked_at_by_search: dict[str, datetime | None],
+) -> list[FilterGroup]:
+    """Спочатку групи, які найдовше не перевіряли (None = найвищий пріоритет)."""
+
+    def _key(group: FilterGroup) -> float:
+        stamps: list[float] = []
+        for sid in group.search_ids:
+            raw = checked_at_by_search.get(sid)
+            if raw is None:
+                return float("-inf")
+            try:
+                stamps.append(as_kyiv(raw).timestamp())
+            except Exception:
+                return float("-inf")
+        return min(stamps) if stamps else float("-inf")
+
+    return sorted(groups, key=_key)
 
 
 async def _deliver_monitor_telegram_for_searches(
@@ -437,6 +500,87 @@ async def _process_group(
     return found, new_total, notifications
 
 
+async def _process_groups_parallel(
+    groups: list[FilterGroup],
+    *,
+    max_listings: int,
+    notify: bool,
+    sources_only: list[str] | None,
+    budget_seconds: int,
+    log: list[str],
+    concurrency: int | None = None,
+) -> dict[str, int]:
+    """Обробляє групи з тайм-боксом; незабрані — на наступний тік (staleness)."""
+    from app.core.database import AsyncSessionLocal
+    from app.core.sqlite_retry import commit_session
+
+    if not groups:
+        return {"found": 0, "new": 0, "notifications": 0, "errors": 0, "deferred": 0, "done": 0}
+
+    started = time.monotonic()
+    workers_n = max(1, int(concurrency if concurrency is not None else group_concurrency_for_db()))
+    workers_n = min(workers_n, len(groups))
+    claim_idx = 0
+    claim_lock = asyncio.Lock()
+    totals = {"found": 0, "new": 0, "notifications": 0, "errors": 0, "deferred": 0, "done": 0}
+    agg_lock = asyncio.Lock()
+    log_chunks: list[str] = []
+
+    async def _claim() -> FilterGroup | None:
+        nonlocal claim_idx
+        async with claim_lock:
+            if time.monotonic() - started >= max(1, int(budget_seconds)):
+                return None
+            if claim_idx >= len(groups):
+                return None
+            group = groups[claim_idx]
+            claim_idx += 1
+            return group
+
+    async def _worker() -> None:
+        while True:
+            group = await _claim()
+            if group is None:
+                return
+            chunk: list[str] = []
+            try:
+                async with AsyncSessionLocal() as gdb:
+                    found, new, sent = await _process_group(
+                        gdb,
+                        group,
+                        max_listings=max_listings,
+                        notify=notify,
+                        log=chunk,
+                        sources_only=sources_only,
+                    )
+                    await commit_session(gdb)
+                async with agg_lock:
+                    totals["found"] += found
+                    totals["new"] += new
+                    totals["notifications"] += sent
+                    totals["done"] += 1
+                    log_chunks.extend(chunk)
+            except Exception as exc:
+                async with agg_lock:
+                    totals["errors"] += 1
+                    totals["done"] += 1
+                    log_chunks.append(f"  ✗ Група {group.key[:8]}…: {exc}")
+                logger.exception("Monitor group failed key=%s", group.key[:12])
+
+    await asyncio.gather(*[asyncio.create_task(_worker()) for _ in range(workers_n)])
+
+    deferred = max(0, len(groups) - claim_idx)
+    totals["deferred"] = deferred
+    log.extend(log_chunks)
+    elapsed = int(time.monotonic() - started)
+    log.append(
+        f"  · Групи: done={totals['done']}/{len(groups)} "
+        f"deferred={deferred} errors={totals['errors']} "
+        f"workers={workers_n} elapsed={elapsed}s"
+    )
+    return totals
+
+
 async def run_parser_cycle(
     db: AsyncSession,
     *,
@@ -523,43 +667,63 @@ async def run_parser_cycle(
                 await enforce_active_searches_quota(db, owner)
 
         rows = await db.scalars(select(SearchQuery).where(SearchQuery.is_active.is_(True)))
-        active = [(sq.id, sq.filters) for sq in rows.all()]
+        active_rows = list(rows.all())
+        active = [(sq.id, sq.filters) for sq in active_rows]
+        checked_at_by_search = {sq.id: sq.last_checked_at for sq in active_rows}
         searches_count = len(active)
 
         if not active:
             log.append("Немає активних пошуків")
         else:
-            groups = group_searches(active, similar=True)
+            groups = sort_groups_by_staleness(
+                group_searches(active, similar=True),
+                checked_at_by_search,
+            )
             groups_count = len(groups)
             similar_count = sum(1 for g in groups if g.similar)
+            interval_s = int(settings.get("interval_seconds") or 300)
+            # Scheduler — короткий тік; ручний/admin — повний прохід.
+            budget_s = (
+                cycle_work_budget_seconds(interval_s)
+                if triggered_by == "scheduler"
+                else 10_000
+            )
             log.append(
                 f"Активних пошуків: {searches_count}, груп fetch: {groups_count}"
                 + (f" (схожих {similar_count})" if similar_count else "")
+                + f" · бюджет {budget_s}s · паралель {group_concurrency_for_db()}"
             )
 
-            for group in groups:
-                if sources_only == ["telegram"]:
-                    group_sources = sources_for_filters(group.filters)
-                    if "telegram" not in group_sources:
-                        log.append(
-                            f"  ⊘ Група {group.key[:8]}… — telegram не у джерелах пошуку"
-                        )
-                        continue
-                try:
-                    found, new, sent = await _process_group(
-                        db,
-                        group,
-                        max_listings=settings["max_listings_per_group"],
-                        notify=settings.get("notify_telegram", True),
-                        log=log,
-                        sources_only=sources_only,
-                    )
-                    total_found += found
-                    total_new += new
-                    total_notifications += sent
-                except Exception as exc:
-                    had_errors = True
-                    log.append(f"  ✗ Група {group.key[:8]}…: {exc}")
+            pending = [
+                g
+                for g in groups
+                if not (
+                    sources_only == ["telegram"]
+                    and "telegram" not in sources_for_filters(g.filters)
+                )
+            ]
+            skipped_tg_only = groups_count - len(pending)
+            if skipped_tg_only:
+                log.append(f"  ⊘ Пропущено {skipped_tg_only} груп без telegram у джерелах")
+
+            group_stats = await _process_groups_parallel(
+                pending,
+                max_listings=settings["max_listings_per_group"],
+                notify=settings.get("notify_telegram", True),
+                sources_only=sources_only,
+                budget_seconds=budget_s,
+                log=log,
+            )
+            total_found += group_stats["found"]
+            total_new += group_stats["new"]
+            total_notifications += group_stats["notifications"]
+            if group_stats["errors"]:
+                had_errors = True
+            if group_stats["deferred"]:
+                log.append(
+                    f"  ⏱ Відкладено {group_stats['deferred']} груп на наступний тік "
+                    "(staleness-черга)"
+                )
 
         try:
             from app.services.notifications.queue_hygiene import (

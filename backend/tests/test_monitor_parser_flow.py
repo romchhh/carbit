@@ -106,6 +106,37 @@ class MonitorParserFlowTests(unittest.IsolatedAsyncioTestCase):
         link_mock.assert_awaited()
         self.assertFalse(any("Кеш" in line and "пропуск API" in line for line in log))
 
+    def test_sort_groups_by_staleness_prioritizes_never_checked(self):
+        from app.services.parser.runner import sort_groups_by_staleness
+
+        fresh = FilterGroup(key="a", filters=SearchFilters(brand="A"), search_ids=["s1"])
+        stale = FilterGroup(key="b", filters=SearchFilters(brand="B"), search_ids=["s2"])
+        never = FilterGroup(key="c", filters=SearchFilters(brand="C"), search_ids=["s3"])
+        now = now_kyiv()
+        ordered = sort_groups_by_staleness(
+            [fresh, stale, never],
+            {
+                "s1": now - timedelta(minutes=5),
+                "s2": now - timedelta(hours=2),
+                "s3": None,
+            },
+        )
+        self.assertEqual([g.key for g in ordered], ["c", "b", "a"])
+
+    def test_cycle_work_budget_bounds(self):
+        from app.services.parser.runner import (
+            cycle_work_budget_seconds,
+            group_concurrency_for_db,
+            next_cycle_sleep_seconds,
+        )
+
+        self.assertEqual(cycle_work_budget_seconds(300), 600)
+        self.assertEqual(cycle_work_budget_seconds(60), 180)
+        self.assertEqual(cycle_work_budget_seconds(900), 600)
+        self.assertEqual(next_cycle_sleep_seconds(300, 45), 255)
+        self.assertEqual(next_cycle_sleep_seconds(300, 400), 15)
+        self.assertEqual(group_concurrency_for_db("sqlite+aiosqlite:///db"), 1)
+
     async def test_acquire_cycle_lock_is_atomic(self):
         from app.services.parser.queue import acquire_cycle_lock, release_cycle_lock
 
