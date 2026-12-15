@@ -28,10 +28,11 @@ import {
 } from "@/lib/search-data/brand-model-resolve";
 import { UKRAINE_REGIONS } from "@/lib/search-data/regions";
 import {
-  CATEGORY_OPTIONS,
   DEFAULT_AUCTION_SOURCES,
   DEFAULT_PRICE_BY_CURRENCY,
   PRICE_CURRENCY_OPTIONS,
+  UA_CATEGORY_OPTIONS,
+  USA_AUCTION_CATEGORY,
   VEHICLE_TYPE_OPTIONS,
   formatPriceInput,
   isUsaAuctionCategory,
@@ -284,78 +285,80 @@ export function SearchFiltersPanel({
               sidebar && "lg:px-3 lg:py-2.5",
             )}
           >
-            <div className="flex items-center gap-2">
-              <div
-                role="tablist"
-                aria-label="Категорія"
-                className={cn(
-                  "grid min-w-0 flex-1 grid-cols-5 gap-0.5 rounded-2xl bg-[#EEF0F3] p-1",
-                  "ring-1 ring-black/[0.04]",
-                  sidebar && "lg:rounded-xl lg:p-[3px]",
-                )}
-              >
-                {CATEGORY_OPTIONS.map(({ value, label, shortLabel, hint, hintAfter }) => {
-                  const active = filters.category === value;
-                  const isUsa = value === "usa";
-                  return (
-                    <button
-                      key={value}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      title={label}
-                      onClick={() => update({ category: value })}
-                      className={cn(
-                        "relative min-w-0 rounded-[0.7rem] font-semibold tracking-[-0.01em]",
-                        "transition-[color,background-color,box-shadow,transform] duration-300",
-                        "ease-[cubic-bezier(0.32,0.72,0,1)]",
-                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald/35",
-                        "active:scale-[0.98]",
-                        sidebar
-                          ? "px-0.5 py-1.5 text-[10px] leading-tight lg:rounded-lg lg:py-[7px] lg:text-[10px]"
-                          : "px-1 py-2 text-[11px] leading-tight sm:text-[12px] md:text-[13px]",
-                        active
-                          ? isUsa
-                            ? "bg-ink text-white shadow-[0_1px_2px_rgba(10,12,14,0.12),0_4px_12px_-4px_rgba(10,12,14,0.28)]"
-                            : "bg-white text-ink shadow-[0_1px_2px_rgba(10,12,14,0.06),0_4px_12px_-6px_rgba(10,12,14,0.18)]"
-                          : "text-muted/85 hover:text-ink",
-                      )}
-                    >
-                      <span className="flex items-center justify-center gap-0.5 truncate sm:gap-1">
-                        {hint && !hintAfter ? (
-                          <span
-                            className={cn(
-                              "shrink-0 text-[12px] leading-none sm:text-[13px]",
-                              active && isUsa && "drop-shadow-sm",
-                            )}
-                            aria-hidden
-                          >
-                            {hint}
-                          </span>
-                        ) : null}
-                        <span className="truncate">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div
+                  role="tablist"
+                  aria-label="Категорія авто"
+                  className={cn(
+                    "grid min-w-0 flex-1 grid-cols-4 gap-0.5 rounded-2xl bg-[#EEF0F3] p-1",
+                    "ring-1 ring-black/[0.04]",
+                    sidebar && "lg:rounded-xl lg:p-[3px]",
+                  )}
+                >
+                  {UA_CATEGORY_OPTIONS.map(({ value, label, shortLabel }) => {
+                    const active = filters.category === value;
+                    return (
+                      <button
+                        key={value}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        title={label}
+                        onClick={() => update({ category: value })}
+                        className={cn(
+                          "relative min-w-0 rounded-[0.7rem] font-semibold tracking-[-0.01em]",
+                          "transition-[color,background-color,box-shadow,transform] duration-300",
+                          "ease-[cubic-bezier(0.32,0.72,0,1)]",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald/35",
+                          "active:scale-[0.98]",
+                          sidebar
+                            ? "px-0.5 py-1.5 text-[10px] leading-tight lg:rounded-lg lg:py-[7px] lg:text-[10px]"
+                            : "px-1 py-2 text-[11px] leading-tight sm:text-[12px] md:text-[13px]",
+                          active
+                            ? "bg-white text-ink shadow-[0_1px_2px_rgba(10,12,14,0.06),0_4px_12px_-6px_rgba(10,12,14,0.18)]"
+                            : "text-muted/85 hover:text-ink",
+                        )}
+                      >
+                        <span className="block truncate">
                           <span className="sm:hidden">{shortLabel || label}</span>
                           <span className="hidden sm:inline">{label}</span>
                         </span>
-                        {hint && hintAfter ? (
-                          <span
-                            className={cn(
-                              "shrink-0 text-[12px] leading-none sm:text-[13px]",
-                              active && isUsa && "drop-shadow-sm",
-                            )}
-                            aria-hidden
-                          >
-                            {hint}
-                          </span>
-                        ) : null}
-                      </span>
-                    </button>
-                  );
-                })}
+                      </button>
+                    );
+                  })}
+                </div>
+                {VOICE_SEARCH_UI_ENABLED && (
+                  <VoiceSearchTrigger onClick={handleVoiceClick} iconOnly />
+                )}
               </div>
-              {VOICE_SEARCH_UI_ENABLED && (
-                <VoiceSearchTrigger onClick={handleVoiceClick} iconOnly />
-              )}
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={usaMode}
+                aria-label="Аукціони США"
+                title="Аукціони США · Copart / IAAI"
+                onClick={() => update({ category: USA_AUCTION_CATEGORY.value })}
+                className={cn(
+                  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl font-semibold tracking-[-0.01em]",
+                  "transition-[color,background-color,box-shadow,transform,border-color] duration-300",
+                  "ease-[cubic-bezier(0.32,0.72,0,1)]",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3C3B6E]/40",
+                  "active:scale-[0.98]",
+                  sidebar
+                    ? "h-[34px] px-2.5 text-[11px] lg:h-[32px] lg:px-2.5 lg:text-[10px]"
+                    : "h-10 px-3.5 text-[12px] sm:h-[42px] sm:px-4 sm:text-[13px]",
+                  usaMode
+                    ? "bg-ink text-white shadow-[0_1px_2px_rgba(10,12,14,0.12),0_6px_16px_-6px_rgba(10,12,14,0.35)]"
+                    : "border border-[#3C3B6E]/15 bg-gradient-to-b from-[#F7F8FC] to-[#EEF1F8] text-ink ring-1 ring-[#3C3B6E]/08 hover:border-[#3C3B6E]/25 hover:from-white hover:to-[#F0F3FA]",
+                )}
+              >
+                <span className="text-[15px] leading-none sm:text-[16px]" aria-hidden>
+                  {USA_AUCTION_CATEGORY.hint}
+                </span>
+                <span className="whitespace-nowrap">{USA_AUCTION_CATEGORY.label}</span>
+              </button>
             </div>
           </div>
 

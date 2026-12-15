@@ -235,6 +235,51 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(search.new_count, 0)
         self.assertEqual(search.total_count, 1)
 
+    async def test_existing_bump_skips_ancient_published_at(self):
+        """Бамп сьогодні не рятує лот, опублікований місяці тому."""
+        from app.services.parser.linking import link_listing_to_search
+
+        search = MagicMock()
+        search.id = "search-1"
+        search.user_id = "user-1"
+        search.new_count = 0
+
+        listing = MagicMock()
+        listing.id = "auto_ria_q8_old"
+        listing.published_at = now_kyiv() - timedelta(days=120)
+        listing.refreshed_at = None
+        listing.found_at = now_kyiv() - timedelta(days=30)
+
+        existing = MagicMock()
+        existing.is_new = False
+        prior_tg = MagicMock()
+        prior_tg.created_at = now_kyiv() - timedelta(days=10)
+        prior_tg.sent_telegram = True
+
+        db = AsyncMock()
+        db.scalar = AsyncMock(side_effect=[existing, prior_tg])
+        db.get = AsyncMock(return_value=listing)
+        db.flush = AsyncMock()
+
+        with patch(
+            "app.services.parser.linking.notify_monitor_listing_after_link",
+            AsyncMock(return_value=True),
+        ) as notify:
+            linked, sent = await link_listing_to_search(
+                db,
+                search=search,
+                listing_id=listing.id,
+                notify=True,
+                user=MagicMock(id="user-1"),
+                max_notification_hours=24,
+                live_published_at=listing.published_at,
+                live_refreshed_at=now_kyiv() - timedelta(minutes=10),
+            )
+
+        self.assertFalse(linked)
+        self.assertFalse(sent)
+        notify.assert_not_awaited()
+
     async def test_existing_bump_renotifies_via_refreshed_at(self):
         """Day-bucket published ≤ last TG, але refreshed новіший після cooldown → повторний TG."""
         from app.services.parser.linking import link_listing_to_search

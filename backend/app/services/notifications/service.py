@@ -23,6 +23,7 @@ from app.services.notifications.freshness import (
     coerce_notification_max_hours,
     is_listing_fresh_for_notification,
     monitor_telegram_window_hours,
+    published_within_monitor_horizon,
 )
 from app.services.parser.filter_groups import (
     listing_matches_search_query,
@@ -544,6 +545,15 @@ async def notify_monitor_listing_after_link(
         return False
 
     if not (user.telegram_connected and user.telegram_id):
+        return False
+
+    # Старий create-date (місяці) — не слати навіть після бампу / skip_freshness.
+    if not published_within_monitor_horizon(getattr(listing, "published_at", None)):
+        logger.info(
+            "Skip monitor Telegram: listing %s published_at=%s older than horizon",
+            listing.id,
+            getattr(listing, "published_at", None),
+        )
         return False
 
     # Захист від дублів: той самий listing уже успішно пішов у TG недавно.

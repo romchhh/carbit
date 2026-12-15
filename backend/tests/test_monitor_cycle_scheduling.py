@@ -42,6 +42,34 @@ class CycleSchedulingHelpersTests(unittest.TestCase):
         self.assertEqual(next_cycle_sleep_seconds(300, 500), 15)
         self.assertEqual(next_cycle_sleep_seconds(300, 0), 300)
 
+    def test_worst_case_group_lag_under_one_hour(self):
+        """Навіть якщо половину груп відкладаємо — не години очікування."""
+        from app.services.parser.queue import CYCLE_LOCK_TTL, STALE_RUNNING_SECONDS
+        from app.services.search.multi_source import (
+            MONITOR_MARKETPLACE_TIMEOUT_SECONDS,
+            MONITOR_OLX_TIMEOUT_SECONDS,
+            olx_timeout_seconds,
+            pool_timeout_seconds,
+            CAR_MARKET_POOL_TIMEOUT_SECONDS,
+        )
+        from app.schemas.schemas import SearchFilters
+
+        interval = 300
+        budget = cycle_work_budget_seconds(interval)
+        tick = budget + next_cycle_sleep_seconds(interval, budget)  # 600+15
+        # 2 тіки: deferred → наступний staleness-прохід
+        self.assertLess(tick, 15 * 60)
+        self.assertLess(2 * tick, 60 * 60)
+        self.assertLessEqual(CYCLE_LOCK_TTL, 15 * 60)
+        self.assertLessEqual(STALE_RUNNING_SECONDS, 20 * 60)
+
+        monitor = SearchFilters(brand="BMW", published_within_hours=24)
+        self.assertGreaterEqual(olx_timeout_seconds(monitor), MONITOR_OLX_TIMEOUT_SECONDS)
+        self.assertGreaterEqual(
+            pool_timeout_seconds(CAR_MARKET_POOL_TIMEOUT_SECONDS, monitor),
+            MONITOR_MARKETPLACE_TIMEOUT_SECONDS,
+        )
+
     def test_sqlite_concurrency_is_one(self):
         self.assertEqual(group_concurrency_for_db("sqlite+aiosqlite:///x.db"), 1)
         self.assertEqual(
@@ -198,7 +226,7 @@ class RenotifyCooldownRegressionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(RENNOTIFY_COOLDOWN.total_seconds(), 12 * 3600)
 
         user = MagicMock(id="u1", telegram_connected=True, telegram_id="1")
-        listing = MagicMock(id="auto_ria_1")
+        listing = MagicMock(id="auto_ria_1", published_at=now_kyiv() - timedelta(hours=2))
         search = MagicMock(id="s1")
         sl = MagicMock()
         recent = MagicMock(created_at=now_kyiv())
@@ -230,7 +258,11 @@ class RenotifyCooldownRegressionTests(unittest.IsolatedAsyncioTestCase):
         from app.services.notifications import service as notif_service
 
         user = MagicMock(id="u1", telegram_connected=True, telegram_id="1")
-        listing = MagicMock(id="auto_ria_2", source=MagicMock(value="auto_ria"))
+        listing = MagicMock(
+            id="auto_ria_2",
+            source=MagicMock(value="auto_ria"),
+            published_at=now_kyiv() - timedelta(hours=2),
+        )
         search = MagicMock(id="s1")
         sl = MagicMock()
         note = MagicMock(sent_telegram=False, payload={})

@@ -279,6 +279,16 @@ export const CATEGORY_OPTIONS: {
   { value: "usa", label: "Аукціони", shortLabel: "Аукціони", hint: "🇺🇸", hintAfter: true },
 ];
 
+/** UA-категорії в сегменті (без аукціонів — окрема кнопка з прапором). */
+export const UA_CATEGORY_OPTIONS = CATEGORY_OPTIONS.filter((o) => o.value !== "usa");
+
+export const USA_AUCTION_CATEGORY = {
+  value: "usa" as const,
+  label: "Аукціони",
+  shortLabel: "Аукціони",
+  hint: "🇺🇸",
+};
+
 export const AUCTION_SOURCE_OPTIONS: { value: AuctionSourceValue; label: string }[] = [
   { value: "copart", label: "Copart" },
   { value: "iaai", label: "IAAI" },

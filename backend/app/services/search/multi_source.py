@@ -32,14 +32,25 @@ from app.services.telegram_channels.ingest import search_telegram_listings
 IMPLEMENTED_SOURCES = {"auto_ria", "olx", "telegram", "imperiya", "udrive", "car_market", "lubeavto", "reono"}
 # Бюджет лише на HTTP-сканування після acquire_olx_slot (черга не входить у wait_for).
 OLX_SEARCH_TIMEOUT_SECONDS = 12.0
-# Моніторинг (published_within_hours) — OLX через проксі часто не вкладається в 12s.
-MONITOR_OLX_TIMEOUT_SECONDS = 22.0
+# Моніторинг (published_within_hours) — проксі/HTML часто не вкладаються в live 12s.
+MONITOR_OLX_TIMEOUT_SECONDS = 28.0
+MONITOR_MARKETPLACE_TIMEOUT_SECONDS = 28.0
 
 
 def olx_timeout_seconds(filters: SearchFilters | None) -> float:
     if filters and filters.published_within_hours:
         return MONITOR_OLX_TIMEOUT_SECONDS
     return OLX_SEARCH_TIMEOUT_SECONDS
+
+
+def pool_timeout_seconds(live_timeout: float, filters: SearchFilters | None) -> float:
+    """Live лишає короткі таймаути; моніторинг піднімає до бюджету ≥ HTTP-клієнта (~20s)."""
+    base = float(live_timeout)
+    if filters and filters.published_within_hours:
+        return max(base, MONITOR_MARKETPLACE_TIMEOUT_SECONDS)
+    return base
+
+
 # Скільки оголошень тягнути з кожного джерела в спільний пул (режим «Шукати всі»).
 SOURCE_POOL_CAP = 2500
 TELEGRAM_POOL_CAP = 500
@@ -338,7 +349,11 @@ def _merge_multi_source_page(
     page: int,
     per_page: int,
     sort_by: str,
+    fair: bool = False,
 ) -> tuple[list[ListingOut], int, int]:
+    # Моніторинг (fair): round-robin джерел, щоб AUTO.RIA не забивав OLX/майданчики.
+    if fair and sort_by in _DATE_SORT_KEYS:
+        return _fair_merge_slice(batches, page=page, per_page=per_page, sort_by=sort_by)
     return _sorted_merge_slice(batches, page=page, per_page=per_page, sort_by=sort_by)
 
 
@@ -468,20 +483,46 @@ def _filter_listings_by_published_age(
     items: list[ListingOut],
     max_age,
 ) -> list[ListingOut]:
+    """Вікно discover: create-date. OLX-бамп — лише якщо лот не старший за 14 днів."""
     if not max_age:
         return items
 
-    from app.core.timezone import as_kyiv, now_kyiv
+    from datetime import timedelta
 
-    cutoff = now_kyiv() - max_age
+    from app.core.timezone import now_kyiv
+    from app.services.listings.sort_dates import usable_sort_datetime
+
+    now = now_kyiv()
+    cutoff = now - max_age
+    # Бамп не повинен піднімати серпневі AUTO.RIA/OLX у «нові».
+    olx_bump_horizon = now - timedelta(days=14)
     filtered: list[ListingOut] = []
     for item in items:
-        try:
-            published = as_kyiv(item.published_at)
-        except Exception:
-            continue
-        if published >= cutoff:
+        published = usable_sort_datetime(getattr(item, "published_at", None))
+        refreshed = usable_sort_datetime(getattr(item, "refreshed_at", None))
+        source = (getattr(item, "source", None) or "")
+        if hasattr(source, "value"):
+            source = source.value
+        source = str(source).lower()
+
+        if published is not None and published >= cutoff:
             filtered.append(item)
+            continue
+        # OLX: свіжий lastRefresh, але create-date не старший за 2 тижні.
+        if (
+            source == "olx"
+            and refreshed is not None
+            and refreshed >= cutoff
+            and published is not None
+            and published >= olx_bump_horizon
+        ):
+            filtered.append(item)
+            continue
+        # Майданчики без create-date — лише свіжий refreshed/found.
+        if published is None:
+            activity = refreshed or usable_sort_datetime(getattr(item, "found_at", None))
+            if activity is not None and activity >= cutoff:
+                filtered.append(item)
     return filtered
 
 
@@ -1155,6 +1196,7 @@ async def search_listings_outcome(
             return _empty_page(1, pool_need), str(exc)
 
     async def run_imperiya() -> PaginatedListings | Exception:
+        timeout_s = pool_timeout_seconds(IMPERIYA_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 _fetch_source_pool(
@@ -1167,14 +1209,15 @@ async def search_listings_outcome(
                     keyword_refresh=keyword_refresh,
                     olx_enrich_details=olx_enrich_details,
                 ),
-                timeout=IMPERIYA_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
-            return TimeoutError(f"Імперія Авто: таймаут {IMPERIYA_POOL_TIMEOUT_SECONDS:.0f}s")
+            return TimeoutError(f"Імперія Авто: таймаут {timeout_s:.0f}s")
         except Exception as exc:
             return exc
 
     async def run_udrive() -> PaginatedListings | Exception:
+        timeout_s = pool_timeout_seconds(UDRIVE_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 _fetch_source_pool(
@@ -1187,14 +1230,15 @@ async def search_listings_outcome(
                     keyword_refresh=keyword_refresh,
                     olx_enrich_details=olx_enrich_details,
                 ),
-                timeout=UDRIVE_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
-            return TimeoutError(f"uDrive: таймаут {UDRIVE_POOL_TIMEOUT_SECONDS:.0f}s")
+            return TimeoutError(f"uDrive: таймаут {timeout_s:.0f}s")
         except Exception as exc:
             return exc
 
     async def run_car_market() -> PaginatedListings | Exception:
+        timeout_s = pool_timeout_seconds(CAR_MARKET_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 _fetch_source_pool(
@@ -1207,14 +1251,15 @@ async def search_listings_outcome(
                     keyword_refresh=keyword_refresh,
                     olx_enrich_details=olx_enrich_details,
                 ),
-                timeout=CAR_MARKET_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
-            return TimeoutError(f"Car Market: таймаут {CAR_MARKET_POOL_TIMEOUT_SECONDS:.0f}s")
+            return TimeoutError(f"Car Market: таймаут {timeout_s:.0f}s")
         except Exception as exc:
             return exc
 
     async def run_lubeavto() -> PaginatedListings | Exception:
+        timeout_s = pool_timeout_seconds(LUBEAVTO_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 _fetch_source_pool(
@@ -1227,14 +1272,15 @@ async def search_listings_outcome(
                     keyword_refresh=keyword_refresh,
                     olx_enrich_details=olx_enrich_details,
                 ),
-                timeout=LUBEAVTO_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
-            return TimeoutError(f"Любе Авто: таймаут {LUBEAVTO_POOL_TIMEOUT_SECONDS:.0f}s")
+            return TimeoutError(f"Любе Авто: таймаут {timeout_s:.0f}s")
         except Exception as exc:
             return exc
 
     async def run_reono() -> PaginatedListings | Exception:
+        timeout_s = pool_timeout_seconds(REONO_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 _fetch_source_pool(
@@ -1247,14 +1293,15 @@ async def search_listings_outcome(
                     keyword_refresh=keyword_refresh,
                     olx_enrich_details=olx_enrich_details,
                 ),
-                timeout=REONO_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
-            return TimeoutError(f"REONO: таймаут {REONO_POOL_TIMEOUT_SECONDS:.0f}s")
+            return TimeoutError(f"REONO: таймаут {timeout_s:.0f}s")
         except Exception as exc:
             return exc
 
     async def run_telegram() -> PaginatedListings | Exception:
+        timeout_s = pool_timeout_seconds(TELEGRAM_POOL_TIMEOUT_SECONDS, filters)
         try:
             # Окрема сесія: AsyncSession не можна ділити між asyncio.gather
             return await asyncio.wait_for(
@@ -1270,10 +1317,10 @@ async def search_listings_outcome(
                     olx_enrich_details=olx_enrich_details,
                     telegram_found_after=telegram_found_after,
                 ),
-                timeout=TELEGRAM_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
-            return TimeoutError(f"Telegram: таймаут {TELEGRAM_POOL_TIMEOUT_SECONDS:.0f}s")
+            return TimeoutError(f"Telegram: таймаут {timeout_s:.0f}s")
         except Exception as exc:
             return exc
 
@@ -1469,6 +1516,7 @@ async def search_listings_outcome(
         page=page,
         per_page=per_page,
         sort_by=sort_by,
+        fair=bool(filters.published_within_hours),
     )
     page_items = mark_duplicates_in_pool(page_items)
 
@@ -2022,6 +2070,7 @@ async def build_live_search_pool(
             return _empty_page(1, max_ids), str(exc)
 
     async def run_imperiya():
+        timeout_s = pool_timeout_seconds(IMPERIYA_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 _fetch_source_pool(
@@ -2031,7 +2080,7 @@ async def build_live_search_pool(
                     sort_by=sort_by,
                     keyword_refresh=keyword_refresh,
                 ),
-                timeout=IMPERIYA_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
             return _empty_page(1, max_ids)
@@ -2040,6 +2089,7 @@ async def build_live_search_pool(
             return _empty_page(1, max_ids)
 
     async def run_udrive():
+        timeout_s = pool_timeout_seconds(UDRIVE_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 _fetch_source_pool(
@@ -2049,7 +2099,7 @@ async def build_live_search_pool(
                     sort_by=sort_by,
                     keyword_refresh=keyword_refresh,
                 ),
-                timeout=UDRIVE_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
             return _empty_page(1, max_ids)
@@ -2058,6 +2108,7 @@ async def build_live_search_pool(
             return _empty_page(1, max_ids)
 
     async def run_car_market():
+        timeout_s = pool_timeout_seconds(CAR_MARKET_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 fetch_car_market_pool(
@@ -2065,7 +2116,7 @@ async def build_live_search_pool(
                     need=source_need,
                     sort_by=sort_by,
                 ),
-                timeout=CAR_MARKET_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
             return _empty_page(1, max_ids)
@@ -2074,6 +2125,7 @@ async def build_live_search_pool(
             return _empty_page(1, max_ids)
 
     async def run_lubeavto():
+        timeout_s = pool_timeout_seconds(LUBEAVTO_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 fetch_lubeavto_pool(
@@ -2081,7 +2133,7 @@ async def build_live_search_pool(
                     need=source_need,
                     sort_by=sort_by,
                 ),
-                timeout=LUBEAVTO_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
             return _empty_page(1, max_ids)
@@ -2090,6 +2142,7 @@ async def build_live_search_pool(
             return _empty_page(1, max_ids)
 
     async def run_reono():
+        timeout_s = pool_timeout_seconds(REONO_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 fetch_reono_pool(
@@ -2097,7 +2150,7 @@ async def build_live_search_pool(
                     need=source_need,
                     sort_by=sort_by,
                 ),
-                timeout=REONO_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
             return _empty_page(1, max_ids)
@@ -2106,6 +2159,7 @@ async def build_live_search_pool(
             return _empty_page(1, max_ids)
 
     async def run_telegram():
+        timeout_s = pool_timeout_seconds(TELEGRAM_POOL_TIMEOUT_SECONDS, filters)
         try:
             return await asyncio.wait_for(
                 _fetch_source_pool(
@@ -2116,7 +2170,7 @@ async def build_live_search_pool(
                     keyword_refresh=keyword_refresh,
                     db=db,
                 ),
-                timeout=TELEGRAM_POOL_TIMEOUT_SECONDS,
+                timeout=timeout_s,
             )
         except asyncio.TimeoutError:
             return _empty_page(1, TELEGRAM_POOL_CAP)

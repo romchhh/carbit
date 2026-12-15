@@ -105,6 +105,17 @@ async def get_monitor_info(telegram_id: str, search_id: str) -> dict | None:
         return res.json()
 
 
+async def list_monitors(telegram_id: str) -> dict | None:
+    url = f"{settings.BACKEND_URL}/internal/bot/monitor/list"
+    headers = {"X-Internal-Secret": settings.INTERNAL_API_SECRET}
+    async with httpx.AsyncClient(timeout=15) as client:
+        res = await client.post(url, json={"telegram_id": telegram_id}, headers=headers)
+        if res.status_code >= 400:
+            logger.error("Backend monitor list failed: %s", res.text)
+            return None
+        return res.json()
+
+
 async def deactivate_monitor(telegram_id: str, search_id: str) -> dict | None:
     url = f"{settings.BACKEND_URL}/internal/bot/monitor/deactivate"
     headers = {"X-Internal-Secret": settings.INTERNAL_API_SECRET}

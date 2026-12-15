@@ -20,7 +20,8 @@ class NotifyMonitorInvariantTests(unittest.IsolatedAsyncioTestCase):
 
         listing = MagicMock()
         listing.id = "auto_ria_1"
-        listing.published_at = now_kyiv() - timedelta(days=40)
+        # Свіжий create-date, але старий found_at — раніше другий freshness-gate різав TG.
+        listing.published_at = now_kyiv() - timedelta(hours=3)
         listing.found_at = now_kyiv() - timedelta(days=40)
         listing.source = MagicMock(value="auto_ria")
 
@@ -72,6 +73,41 @@ class NotifyMonitorInvariantTests(unittest.IsolatedAsyncioTestCase):
         create.assert_awaited_once()
         kwargs = create.await_args.kwargs
         self.assertTrue(kwargs.get("skip_freshness_check"))
+
+    async def test_skips_ancient_published_at_even_with_skip_freshness(self):
+        from app.services.notifications.service import notify_monitor_listing_after_link
+
+        user = MagicMock(id="u1", telegram_connected=True, telegram_id="123")
+        listing = MagicMock()
+        listing.id = "auto_ria_old"
+        listing.published_at = now_kyiv() - timedelta(days=120)
+        listing.found_at = now_kyiv()
+        listing.source = MagicMock(value="auto_ria")
+        search = MagicMock(id="s1")
+        sl = MagicMock()
+        db = AsyncMock()
+        db.scalar = AsyncMock(return_value=None)
+
+        with (
+            patch(
+                "app.services.notifications.service.get_parser_settings",
+                AsyncMock(return_value={"notify_telegram": True}),
+            ),
+            patch(
+                "app.services.notifications.service.listing_matches_search_query",
+                return_value=True,
+            ),
+            patch(
+                "app.services.notifications.service.create_listing_notification",
+                AsyncMock(),
+            ) as create,
+        ):
+            ok = await notify_monitor_listing_after_link(
+                db, user, listing, search, sl=sl
+            )
+
+        self.assertFalse(ok)
+        create.assert_not_awaited()
 
 
 class GapHealImportTests(unittest.TestCase):

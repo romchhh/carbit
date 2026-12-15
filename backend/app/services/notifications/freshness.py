@@ -18,6 +18,8 @@ DEFAULT_NOTIFICATION_MAX_HOURS = 6.0
 # Пошук моніторингу дивиться ~24 год. Вужче вікно для Telegram залишало авто в кабінеті
 # без повідомлення (у бот ішло лише найсвіжіше).
 MONITOR_TELEGRAM_WINDOW_HOURS = 24.0
+# Бамп/refreshed_at не робить «новим» лот, опублікований місяці тому (Audi Q8 з серпня тощо).
+MONITOR_MAX_PUBLISHED_AGE_DAYS = 7
 
 
 def monitor_telegram_window_hours(configured: object | None = None) -> float:
@@ -56,6 +58,24 @@ def auto_ria_top_for_max_hours(max_hours: float | int | None) -> int | None:
     return AUTO_RIA_TOP_TODAY
 
 
+def published_within_monitor_horizon(
+    published_at: datetime | None,
+    *,
+    now: datetime | None = None,
+    max_days: int = MONITOR_MAX_PUBLISHED_AGE_DAYS,
+) -> bool:
+    """True, якщо create-date ще «актуальний» для монітор-TG (не місяці тому)."""
+    if published_at is None:
+        return True
+    try:
+        pub = as_kyiv(published_at)
+        age = (now or now_kyiv()) - pub
+        return float(age.total_seconds()) <= float(max_days) * 86400
+    except Exception:
+        # Невалідна/мок дата — не блокуємо (інші гейти вирішать).
+        return True
+
+
 def is_listing_fresh_for_notification(
     published_at: datetime | None,
     *,
@@ -72,6 +92,9 @@ def is_listing_fresh_for_notification(
     Беремо НАЙСВІЖІШИЙ сигнал серед published_at і discovered_at: AUTO.RIA часто
     лишає стару дату створення, а бамп/знаходження — свіжі. Інакше авто потрапляє
     в кабінет моніторингу без Telegram.
+
+    Абсолютний горизонт create-date — у published_within_monitor_horizon (linking /
+    notify_monitor): тут published_at інколи = bump signal, не дата створення.
     """
     if max_hours <= 0:
         return False

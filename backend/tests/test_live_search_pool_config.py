@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from app.core.timezone import KYIV_TZ
-from app.schemas.schemas import ListingOut, PaginatedListings
+from app.schemas.schemas import ListingOut, PaginatedListings, SearchFilters
 from app.services.search import multi_source, pool_cache
 from app.services.search.search_endpoint import _pool_market_total_for_cache
 
@@ -344,6 +344,90 @@ class SlicePoolUniquePageTests(unittest.IsolatedAsyncioTestCase):
             [item.id for item in result.items],
             ["auto_ria_11", "auto_ria_12", "auto_ria_10", "auto_ria_0", "auto_ria_13"],
         )
+
+
+class MonitorMultiSourceFixesTests(unittest.TestCase):
+    def test_monitor_pool_timeouts_exceed_http_client(self):
+        live = SearchFilters(brand="BMW")
+        monitor = SearchFilters(brand="BMW", published_within_hours=24)
+        self.assertEqual(multi_source.olx_timeout_seconds(live), 12.0)
+        self.assertGreaterEqual(multi_source.olx_timeout_seconds(monitor), 28.0)
+        self.assertEqual(
+            multi_source.pool_timeout_seconds(multi_source.IMPERIYA_POOL_TIMEOUT_SECONDS, live),
+            12.0,
+        )
+        self.assertGreaterEqual(
+            multi_source.pool_timeout_seconds(multi_source.CAR_MARKET_POOL_TIMEOUT_SECONDS, monitor),
+            28.0,
+        )
+        self.assertGreaterEqual(
+            multi_source.pool_timeout_seconds(multi_source.REONO_POOL_TIMEOUT_SECONDS, monitor),
+            28.0,
+        )
+
+    def test_monitor_merge_uses_fair_blend(self):
+        batches = [
+            (
+                "auto_ria",
+                PaginatedListings(
+                    items=[_listing(f"a{i}", "auto_ria", minutes_ago=i) for i in range(20)],
+                    total=20,
+                    page=1,
+                    per_page=20,
+                    pages=1,
+                ),
+            ),
+            (
+                "olx",
+                PaginatedListings(
+                    items=[_listing(f"o{i}", "olx", minutes_ago=i + 30) for i in range(10)],
+                    total=10,
+                    page=1,
+                    per_page=10,
+                    pages=1,
+                ),
+            ),
+        ]
+        fair_page, _, _ = multi_source._merge_multi_source_page(
+            batches, page=1, per_page=6, sort_by="published_desc", fair=True
+        )
+        live_page, _, _ = multi_source._merge_multi_source_page(
+            batches, page=1, per_page=6, sort_by="published_desc", fair=False
+        )
+        self.assertTrue(any(i.source == "olx" for i in fair_page))
+        self.assertEqual(fair_page[0].source, "olx")
+        self.assertTrue(all(i.source == "auto_ria" for i in live_page[:6]))
+
+    def test_published_age_keeps_recent_olx_bump_not_ancient(self):
+        now = datetime.now(tz=KYIV_TZ)
+        recent_bump = _listing("olx_ok", "olx", minutes_ago=0).model_copy(
+            update={
+                "published_at": now - timedelta(days=10),
+                "refreshed_at": now - timedelta(hours=2),
+            }
+        )
+        kept = multi_source._filter_listings_by_published_age(
+            [recent_bump], timedelta(hours=24)
+        )
+        self.assertEqual([i.id for i in kept], ["olx_ok"])
+
+        ancient = recent_bump.model_copy(
+            update={
+                "id": "olx_ancient",
+                "published_at": now - timedelta(days=120),
+                "refreshed_at": now - timedelta(hours=1),
+            }
+        )
+        ar_ancient = _listing("auto_ria_ancient", "auto_ria", minutes_ago=0).model_copy(
+            update={
+                "published_at": now - timedelta(days=120),
+                "refreshed_at": now - timedelta(minutes=30),
+            }
+        )
+        dropped = multi_source._filter_listings_by_published_age(
+            [ancient, ar_ancient], timedelta(hours=24)
+        )
+        self.assertEqual(dropped, [])
 
 
 if __name__ == "__main__":

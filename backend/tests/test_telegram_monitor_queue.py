@@ -77,7 +77,10 @@ class ListingCardMarkupTests(unittest.IsolatedAsyncioTestCase):
         payload = client._call.await_args.args[1]
         self.assertIn("BMW &lt;X5&gt;", payload["text"])
         buttons = payload["reply_markup"]["inline_keyboard"]
-        self.assertEqual(buttons[0][0]["callback_data"], "mon:ask:search-1")
+        flat = [btn for row in buttons for btn in row]
+        self.assertTrue(any(btn.get("callback_data") == "mon:list" for btn in flat))
+        self.assertTrue(any(btn.get("callback_data") == "mon:ask:search-1" for btn in flat))
+        self.assertFalse(any(btn.get("text") == "🔗 Джерело" for btn in flat))
 
 
 def _queue_row(user_id: str, listing_id: str):

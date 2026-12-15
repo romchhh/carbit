@@ -192,6 +192,73 @@ async def bot_subscription_status(
     }
 
 
+def _bot_monitor_payload(sq) -> dict:
+    from app.services.parser.filter_groups import parse_search_filters, search_monitor_display_name
+
+    filters = parse_search_filters(getattr(sq, "filters", None))
+    sources = list(filters.sources or [])
+    summary_bits: list[str] = []
+    if filters.year_from or filters.year_to:
+        y0 = filters.year_from or "…"
+        y1 = filters.year_to or "…"
+        summary_bits.append(f"рік {y0}–{y1}")
+    if filters.price_from is not None or filters.price_to is not None:
+        p0 = f"{int(filters.price_from):,}".replace(",", " ") if filters.price_from is not None else "…"
+        p1 = f"{int(filters.price_to):,}".replace(",", " ") if filters.price_to is not None else "…"
+        cur = (filters.currency or "USD").upper()
+        summary_bits.append(f"ціна {p0}–{p1} {cur}")
+    if filters.mileage_to:
+        summary_bits.append(f"до {int(filters.mileage_to):,} км".replace(",", " "))
+    if filters.region:
+        summary_bits.append(str(filters.region).strip())
+    if sources:
+        summary_bits.append(", ".join(str(s) for s in sources[:6]))
+
+    return {
+        "id": sq.id,
+        "search_name": search_monitor_display_name(sq),
+        "is_active": bool(sq.is_active),
+        "new_count": int(sq.new_count or 0),
+        "total_count": int(sq.total_count or 0),
+        "summary": " · ".join(summary_bits) if summary_bits else "Без додаткових фільтрів",
+        "brand": filters.brand,
+        "model": filters.model,
+        "region": filters.region,
+        "sources": sources,
+    }
+
+
+@router.post("/monitor/list")
+async def bot_monitor_list(
+    body: BotTelegramIdRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(verify_internal_secret),
+):
+    from app.models.models import SearchQuery
+
+    user = await db.scalar(select(User).where(User.telegram_id == body.telegram_id))
+    if not user:
+        return {"error": "not_registered"}
+    if not user.is_active:
+        return {"error": "account_deactivated"}
+
+    rows = await db.scalars(
+        select(SearchQuery)
+        .where(SearchQuery.user_id == user.id)
+        .order_by(SearchQuery.is_active.desc(), SearchQuery.created_at.desc())
+        .limit(40)
+    )
+    items = [_bot_monitor_payload(sq) for sq in rows.all()]
+    active = sum(1 for i in items if i["is_active"])
+    return {
+        "success": True,
+        "monitors": items,
+        "active_count": active,
+        "total_count": len(items),
+        "dashboard_url": f"{settings.FRONTEND_URL.rstrip('/')}/app/monitors",
+    }
+
+
 @router.post("/monitor/info")
 async def bot_monitor_info(
     body: BotMonitorRequest,
@@ -199,7 +266,6 @@ async def bot_monitor_info(
     _: None = Depends(verify_internal_secret),
 ):
     from app.models.models import SearchQuery
-    from app.services.parser.filter_groups import search_monitor_display_name
 
     user = await db.scalar(select(User).where(User.telegram_id == body.telegram_id))
     if not user:
@@ -211,11 +277,10 @@ async def bot_monitor_info(
     if not sq or sq.user_id != user.id:
         return {"error": "not_found"}
 
-    return {
-        "success": True,
-        "search_name": search_monitor_display_name(sq),
-        "is_active": bool(sq.is_active),
-    }
+    payload = _bot_monitor_payload(sq)
+    payload["success"] = True
+    payload["dashboard_url"] = f"{settings.FRONTEND_URL.rstrip('/')}/app/monitors"
+    return payload
 
 
 @router.post("/monitor/deactivate")

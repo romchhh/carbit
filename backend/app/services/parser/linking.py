@@ -5,7 +5,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.timezone import as_kyiv, now_kyiv
 from app.models.models import Listing, Notification, NotificationType, SearchListing, SearchQuery, User
-from app.services.notifications.freshness import is_listing_fresh_for_notification
+from app.services.notifications.freshness import (
+    is_listing_fresh_for_notification,
+    published_within_monitor_horizon,
+)
 from app.services.notifications.service import (
     MONITOR_LISTING_RENNOTIFY_COOLDOWN,
     notify_monitor_listing_after_link,
@@ -58,7 +61,11 @@ async def link_listing_to_search(
     if mark_as_new and max_notification_hours is not None and listing:
         # Якщо є published_at — саме вона (після live-бампу). found_at/now не
         # «рятує» старий create-date; без дати на monitor — довіряємо discover.
-        if listing.published_at is not None:
+        if listing.published_at is not None and not published_within_monitor_horizon(
+            listing.published_at
+        ):
+            fresh = False
+        elif listing.published_at is not None:
             fresh = is_listing_fresh_for_notification(
                 listing.published_at,
                 max_hours=max_notification_hours,
@@ -171,6 +178,10 @@ async def _maybe_renotify_bump(
     повторний бамп не проходить порівняння з уже відправленим TG.
     """
     if not (notify and listing and mark_as_new and max_notification_hours is not None):
+        return False, False
+
+    # Серпневий лот + сьогоднішній бамп ≠ «нове авто».
+    if not published_within_monitor_horizon(listing.published_at):
         return False, False
 
     bump_at = _bump_signal_at(

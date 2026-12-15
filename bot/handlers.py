@@ -14,11 +14,25 @@ from backend_api import (
     init_telegram_login,
     init_telegram_register,
     link_telegram_account,
+    list_monitors,
 )
 from config import settings
 
 logger = logging.getLogger(__name__)
 router = Router()
+
+_SOURCE_LABELS = {
+    "auto_ria": "AUTO.RIA",
+    "olx": "OLX",
+    "telegram": "Telegram",
+    "imperiya": "Імперія",
+    "udrive": "uDrive",
+    "car_market": "Car Market",
+    "lubeavto": "Любе Авто",
+    "reono": "REONO",
+    "copart": "Copart",
+    "iaai": "IAAI",
+}
 
 
 def _user_meta(message: Message) -> tuple[str, str | None]:
@@ -161,6 +175,157 @@ def _search_id_from_callback(data: str, prefix: str) -> str | None:
     return search_id or None
 
 
+def _format_sources(sources: list | None) -> str:
+    if not sources:
+        return "усі джерела"
+    labels = [_SOURCE_LABELS.get(str(s), str(s)) for s in sources[:8]]
+    return ", ".join(labels)
+
+
+def _monitors_list_markup(monitors: list[dict]) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in monitors[:30]:
+        sid = str(item.get("id") or "")
+        if not sid:
+            continue
+        name = str(item.get("search_name") or "Моніторинг")
+        prefix = "✅ " if item.get("is_active") else "⏸ "
+        label = f"{prefix}{name}"
+        if len(label) > 64:
+            label = label[:61] + "…"
+        rows.append(
+            [InlineKeyboardButton(text=label, callback_data=f"mon:v:{sid}")]
+        )
+    rows.append(
+        [InlineKeyboardButton(text="↩️ Закрити", callback_data="mon:close")]
+    )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def _monitor_detail_text(info: dict) -> str:
+    name = escape(str(info.get("search_name") or "Моніторинг"))
+    active = bool(info.get("is_active"))
+    status = "увімкнено ✅" if active else "вимкнено ⏸"
+    summary = escape(str(info.get("summary") or "—"))
+    sources = _format_sources(info.get("sources") if isinstance(info.get("sources"), list) else None)
+    new_count = int(info.get("new_count") or 0)
+    total_count = int(info.get("total_count") or 0)
+    return (
+        f"📋 <b>{name}</b>\n\n"
+        f"Статус: <b>{status}</b>\n"
+        f"Фільтри: {summary}\n"
+        f"Джерела: {escape(sources)}\n"
+        f"Знайдено: <b>{total_count}</b> · нових: <b>{new_count}</b>"
+    )
+
+
+def _monitor_detail_markup(search_id: str, *, is_active: bool) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if is_active:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="⏸ Вимкнути моніторинг",
+                    callback_data=f"mon:ask:{search_id}",
+                )
+            ]
+        )
+    rows.append([InlineKeyboardButton(text="↩️ Назад", callback_data="mon:list")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _safe_edit_or_answer(
+    callback: CallbackQuery,
+    text: str,
+    markup: InlineKeyboardMarkup,
+) -> None:
+    """Редагуємо текст, якщо це текстове повідомлення; інакше шлемо нове (фото-картка)."""
+    try:
+        await callback.message.edit_text(text, reply_markup=markup)
+    except Exception:
+        await callback.message.answer(text, reply_markup=markup)
+
+
+@router.callback_query(F.data == "mon:list")
+async def monitors_list(callback: CallbackQuery) -> None:
+    telegram_id = _telegram_id_from_callback(callback)
+    data = await list_monitors(telegram_id)
+    if not data:
+        await callback.answer("Не вдалося завантажити моніторинги", show_alert=True)
+        return
+    if data.get("error") in ("not_registered", "account_deactivated"):
+        await callback.answer("Спочатку підключіть Telegram у кабінеті", show_alert=True)
+        return
+
+    monitors = list(data.get("monitors") or [])
+    active = int(data.get("active_count") or 0)
+    if not monitors:
+        markup = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="Відкрити кабінет",
+                        url=data.get("dashboard_url")
+                        or f"{settings.FRONTEND_URL.rstrip('/')}/app/monitors",
+                    )
+                ],
+                [InlineKeyboardButton(text="↩️ Закрити", callback_data="mon:close")],
+            ]
+        )
+        await _safe_edit_or_answer(
+            callback,
+            "📋 <b>Мої моніторинги</b>\n\nПоки немає збережених моніторингів.",
+            markup,
+        )
+        await callback.answer()
+        return
+
+    text = (
+        f"📋 <b>Мої моніторинги</b>\n\n"
+        f"Активних: <b>{active}</b> з {len(monitors)}\n"
+        f"Оберіть моніторинг:"
+    )
+    await _safe_edit_or_answer(callback, text, _monitors_list_markup(monitors))
+    await callback.answer()
+
+
+@router.callback_query(F.data == "mon:close")
+async def monitors_close(callback: CallbackQuery) -> None:
+    try:
+        await callback.message.edit_text("Закрито.")
+    except Exception:
+        pass
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("mon:v:"))
+async def monitor_view(callback: CallbackQuery) -> None:
+    search_id = _search_id_from_callback(callback.data or "", "mon:v:")
+    if not search_id:
+        await callback.answer("Невірне посилання", show_alert=True)
+        return
+
+    telegram_id = _telegram_id_from_callback(callback)
+    info = await get_monitor_info(telegram_id, search_id)
+    if not info:
+        await callback.answer("Не вдалося відкрити моніторинг", show_alert=True)
+        return
+    if info.get("error") == "not_found":
+        await callback.answer("Моніторинг не знайдено", show_alert=True)
+        return
+    if info.get("error") in ("not_registered", "account_deactivated"):
+        await callback.answer("Спочатку підключіть Telegram у кабінеті", show_alert=True)
+        return
+
+    is_active = bool(info.get("is_active", True))
+    await _safe_edit_or_answer(
+        callback,
+        _monitor_detail_text(info),
+        _monitor_detail_markup(search_id, is_active=is_active),
+    )
+    await callback.answer()
+
+
 @router.callback_query(F.data.startswith("mon:ask:"))
 async def monitor_disable_ask(callback: CallbackQuery) -> None:
     search_id = _search_id_from_callback(callback.data or "", "mon:ask:")
@@ -189,18 +354,19 @@ async def monitor_disable_ask(callback: CallbackQuery) -> None:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="✅ Так, відключити",
+                    text="✅ Так, вимкнути",
                     callback_data=f"mon:yes:{search_id}",
                 )
             ],
-            [InlineKeyboardButton(text="↩️ Скасувати", callback_data=f"mon:no:{search_id}")],
+            [InlineKeyboardButton(text="↩️ Назад", callback_data=f"mon:v:{search_id}")],
         ]
     )
-    await callback.message.answer(
-        f"⏸ <b>Відключити моніторинг?</b>\n\n"
+    await _safe_edit_or_answer(
+        callback,
+        f"⏸ <b>Вимкнути моніторинг?</b>\n\n"
         f"«{name}» — нові авто більше не надходитимуть у Telegram.\n"
-        f"У кабінеті моніторинг можна знову увімкнути.",
-        reply_markup=markup,
+        f"У кабінеті його можна знову увімкнути.",
+        markup,
     )
     await callback.answer()
 
@@ -225,18 +391,25 @@ async def monitor_disable_confirm(callback: CallbackQuery) -> None:
         return
 
     message = result.get("message") or "Моніторинг вимкнено."
-    dashboard_url = result.get("dashboard_url") or f"{settings.FRONTEND_URL}/app/monitors"
     markup = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="📋 Мої моніторинги", url=dashboard_url)]]
+        inline_keyboard=[
+            [InlineKeyboardButton(text="📋 Мої моніторинги", callback_data="mon:list")],
+            [InlineKeyboardButton(text="↩️ Закрити", callback_data="mon:close")],
+        ]
     )
-    await callback.message.edit_text(f"✅ {message}", reply_markup=markup)
+    await _safe_edit_or_answer(callback, f"✅ {escape(str(message))}", markup)
     await callback.answer("Моніторинг вимкнено")
 
 
 @router.callback_query(F.data.startswith("mon:no:"))
 async def monitor_disable_cancel(callback: CallbackQuery) -> None:
-    await callback.message.edit_text("Скасовано. Моніторинг лишається увімкненим.")
-    await callback.answer()
+    # Старі картки ще можуть мати mon:no — повертаємо до списку.
+    search_id = _search_id_from_callback(callback.data or "", "mon:no:")
+    if search_id:
+        callback.data = f"mon:v:{search_id}"
+        await monitor_view(callback)
+        return
+    await monitors_list(callback)
 
 
 @router.message()

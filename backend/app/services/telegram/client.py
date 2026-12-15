@@ -402,7 +402,6 @@ class TelegramClient:
                 or telegram_button_url(listing.get("url"))
                 or telegram_button_url(settings.FRONTEND_URL)
             )
-        source_url = telegram_button_url(listing.get("url")) or view_url
         filters_button_url = telegram_button_url(filters_url)
         keyboard: list[list[dict[str, str]]] = []
         primary_text = primary_button_text or (
@@ -417,8 +416,8 @@ class TelegramClient:
             carbit_url = telegram_button_url(app_listing_url)
             if carbit_url:
                 second.append({"text": secondary_source_label or "У Carbit", "url": carbit_url})
-        elif source_url and not is_auction:
-            second.append({"text": "🔗 Джерело", "url": source_url})
+        # Замість «Джерело» — керування моніторингами прямо в боті.
+        second.append({"text": "📋 Мої моніторинги", "callback_data": "mon:list"})
         if second:
             keyboard.append(second)
         if search_id:

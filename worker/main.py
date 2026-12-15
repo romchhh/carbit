@@ -105,11 +105,12 @@ async def run_auction_bidding_once() -> None:
             logger.exception("Auction bidding pass failed")
 
 
-async def run_once() -> None:
+async def run_once() -> bool:
+    """True = цикл реально пішов; False = lock зайнятий (швидший retry у main)."""
     owner = f"worker-{uuid.uuid4().hex[:8]}"
     if not await acquire_cycle_lock(owner):
         logger.info("Cycle lock held — skipping scheduler cycle")
-        return
+        return False
     try:
         await mark_stale_runs()
         await drain_jobs()
@@ -123,6 +124,7 @@ async def run_once() -> None:
                 run.listings_new,
                 run.notifications_sent,
             )
+        return True
     finally:
         await release_cycle_lock(owner)
 
@@ -162,21 +164,28 @@ async def main() -> None:
             await run_billing_once()
         except Exception:
             logger.exception("Billing tick failed")
+        ran = False
         try:
-            await run_once()
+            ran = await run_once()
         except Exception:
             logger.exception("Parser cycle failed")
+            ran = True  # цикл стартував/впав — не крутимо lock-retry щосекунди
         await beat("worker")
         # Не додаємо повний interval після довгого циклу — інакше Zeekr чекає 30+ хв.
         from app.services.parser.runner import next_cycle_sleep_seconds
 
         elapsed = asyncio.get_running_loop().time() - cycle_started
-        sleep_for = next_cycle_sleep_seconds(interval, elapsed)
+        if ran:
+            sleep_for = next_cycle_sleep_seconds(interval, elapsed)
+        else:
+            # Lock зайнятий — перевіряємо знову скоро, не чекаємо повні 5 хв.
+            sleep_for = min(60, next_cycle_sleep_seconds(interval, elapsed))
         logger.info(
-            "Cycle elapsed %.0fs — sleeping %ss (interval %ss)",
+            "Cycle elapsed %.0fs — sleeping %ss (interval %ss, ran=%s)",
             elapsed,
             sleep_for,
             interval,
+            ran,
         )
         await asyncio.sleep(sleep_for)
 
