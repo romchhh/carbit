@@ -150,7 +150,8 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(search.new_count, 0)
         self.assertEqual(search.total_count, 0)
 
-    async def test_live_bump_allows_monitor_notify(self):
+    async def test_live_daybucket_does_not_overwrite_create_date(self):
+        """Старший create-date не замінюється «сьогодні» з live-картки."""
         from app.services.parser.linking import link_listing_to_search
 
         search = MagicMock()
@@ -159,9 +160,10 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
         search.new_count = 0
         search.total_count = 0
 
+        create = now_kyiv() - timedelta(days=10)
         listing = MagicMock()
         listing.id = "auto_ria_bumped"
-        listing.published_at = now_kyiv() - timedelta(days=10)
+        listing.published_at = create
         listing.found_at = now_kyiv() - timedelta(days=10)
         live = now_kyiv() - timedelta(hours=1)
 
@@ -186,13 +188,11 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
                 live_published_at=live,
             )
 
-        self.assertTrue(linked)
-        self.assertTrue(sent)
-        self.assertEqual(listing.published_at, live)
-        notify.assert_awaited_once()
-        self.assertEqual(search.new_count, 1)
-        added = db.add.call_args[0][0]
-        self.assertTrue(added.is_new)
+        self.assertFalse(linked)
+        self.assertFalse(sent)
+        self.assertEqual(listing.published_at, create)
+        notify.assert_not_awaited()
+        self.assertEqual(search.new_count, 0)
 
     async def test_monitor_is_new_requires_notification(self):
         """Інваріант: без Notification is_new лишається False."""
@@ -252,6 +252,7 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
 
         existing = MagicMock()
         existing.is_new = False
+        existing.first_seen_at = now_kyiv() - timedelta(days=30)
         prior_tg = MagicMock()
         prior_tg.created_at = now_kyiv() - timedelta(days=10)
         prior_tg.sent_telegram = True
@@ -280,6 +281,49 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(sent)
         notify.assert_not_awaited()
 
+    async def test_seed_without_refresh_after_first_seen_skips_renotify(self):
+        """Seed уже в кабінеті: той самий refreshed_at ≤ first_seen → без TG."""
+        from app.services.parser.linking import link_listing_to_search
+
+        search = MagicMock()
+        search.id = "search-1"
+        search.user_id = "user-1"
+        search.new_count = 0
+
+        first_seen = now_kyiv() - timedelta(hours=2)
+        listing = MagicMock()
+        listing.id = "auto_ria_seed"
+        listing.published_at = now_kyiv() - timedelta(days=2)
+        listing.refreshed_at = first_seen - timedelta(minutes=5)
+        listing.found_at = first_seen
+
+        existing = MagicMock()
+        existing.is_new = False
+        existing.first_seen_at = first_seen
+
+        db = AsyncMock()
+        db.scalar = AsyncMock(return_value=existing)
+        db.get = AsyncMock(return_value=listing)
+        db.flush = AsyncMock()
+
+        with patch(
+            "app.services.parser.linking.notify_monitor_listing_after_link",
+            AsyncMock(return_value=True),
+        ) as notify:
+            linked, sent = await link_listing_to_search(
+                db,
+                search=search,
+                listing_id=listing.id,
+                notify=True,
+                user=MagicMock(id="user-1"),
+                max_notification_hours=24,
+                live_refreshed_at=listing.refreshed_at,
+            )
+
+        self.assertFalse(linked)
+        self.assertFalse(sent)
+        notify.assert_not_awaited()
+
     async def test_existing_bump_renotifies_via_refreshed_at(self):
         """Day-bucket published ≤ last TG, але refreshed новіший після cooldown → повторний TG."""
         from app.services.parser.linking import link_listing_to_search
@@ -298,6 +342,7 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
 
         existing = MagicMock()
         existing.is_new = False
+        existing.first_seen_at = now_kyiv() - timedelta(days=5)
 
         # Попередній TG давно (поза 12h cooldown), інакше бамп ігнорується.
         prior_tg = MagicMock()
@@ -351,6 +396,7 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
 
         existing = MagicMock()
         existing.is_new = False
+        existing.first_seen_at = now_kyiv() - timedelta(days=5)
 
         prior_tg = MagicMock()
         prior_tg.created_at = now_kyiv() - timedelta(minutes=40)
@@ -399,6 +445,7 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
 
         existing = MagicMock()
         existing.is_new = False
+        existing.first_seen_at = now_kyiv() - timedelta(days=5)
 
         prior_tg = MagicMock()
         prior_tg.created_at = bump + timedelta(minutes=5)

@@ -60,8 +60,11 @@ class CycleSchedulingHelpersTests(unittest.TestCase):
         # 2 тіки: deferred → наступний staleness-прохід
         self.assertLess(tick, 15 * 60)
         self.assertLess(2 * tick, 60 * 60)
-        self.assertLessEqual(CYCLE_LOCK_TTL, 15 * 60)
-        self.assertLessEqual(STALE_RUNNING_SECONDS, 20 * 60)
+        # TTL ≥ budget drain; інакше lock зникає під час довгого циклу.
+        self.assertGreaterEqual(CYCLE_LOCK_TTL, 600)
+        self.assertLessEqual(CYCLE_LOCK_TTL, 30 * 60)
+        self.assertLessEqual(STALE_RUNNING_SECONDS, 30 * 60)
+
 
         monitor = SearchFilters(brand="BMW", published_within_hours=24)
         self.assertGreaterEqual(olx_timeout_seconds(monitor), MONITOR_OLX_TIMEOUT_SECONDS)
@@ -251,7 +254,7 @@ class RenotifyCooldownRegressionTests(unittest.IsolatedAsyncioTestCase):
                 db, user, listing, search, sl=sl
             )
 
-        self.assertTrue(ok)
+        self.assertFalse(ok)
         create.assert_not_awaited()
 
     async def test_notify_after_link_creates_when_no_recent_tg(self):

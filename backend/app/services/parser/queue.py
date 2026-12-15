@@ -13,9 +13,9 @@ logger = logging.getLogger(__name__)
 
 QUEUE_KEY = "parser:jobs"
 CYCLE_LOCK_KEY = "parser:cycle_lock"
-# Бюджет циклу ≤600s + запас; 30 хв раніше тримало skip після крашу занадто довго.
-CYCLE_LOCK_TTL = 900
-STALE_RUNNING_SECONDS = 1200
+# drain_jobs (до 20 груп) + бюджет ≤600s + hygiene; TTL має перекривати worst-case.
+CYCLE_LOCK_TTL = 1800
+STALE_RUNNING_SECONDS = 1800
 
 
 async def enqueue_parse_search(search_id: str) -> str:

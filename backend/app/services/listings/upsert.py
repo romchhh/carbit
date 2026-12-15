@@ -12,13 +12,17 @@ from app.services.vin import extract_vin, is_valid_vin
 
 
 def _merge_published_at(existing, incoming):
-    """Зберігаємо відому дату; бамп оновлює лише якщо incoming свіжіший."""
+    """Create-date: беремо старішу відому дату.
+
+    Day-bucket / «сьогодні» з API не повинен піднімати серпневий published_at;
+    бамп живе в refreshed_at (_merge_refreshed_at → max).
+    """
     if incoming is None:
         return existing
     if existing is None:
         return incoming
     try:
-        return max(as_kyiv(existing), as_kyiv(incoming))
+        return min(as_kyiv(existing), as_kyiv(incoming))
     except Exception:
         return incoming or existing
 

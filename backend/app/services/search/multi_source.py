@@ -483,7 +483,7 @@ def _filter_listings_by_published_age(
     items: list[ListingOut],
     max_age,
 ) -> list[ListingOut]:
-    """Вікно discover: create-date. OLX-бамп — лише якщо лот не старший за 14 днів."""
+    """Вікно discover: create-date; bump (OLX/AUTO.RIA) — у межах 7-денного горизонту."""
     if not max_age:
         return items
 
@@ -494,8 +494,12 @@ def _filter_listings_by_published_age(
 
     now = now_kyiv()
     cutoff = now - max_age
-    # Бамп не повинен піднімати серпневі AUTO.RIA/OLX у «нові».
-    olx_bump_horizon = now - timedelta(days=14)
+    # Бамп лише в межах notify-горизонту (7 днів), інакше discover тягне зайве.
+    from app.services.notifications.freshness import MONITOR_MAX_PUBLISHED_AGE_DAYS
+
+    bump_horizon = now - timedelta(days=MONITOR_MAX_PUBLISHED_AGE_DAYS)
+    # Джерела з явним refreshed_at (lastRefresh / updatedDate) — щоб renotify бачив бамп.
+    bump_sources = frozenset({"olx", "auto_ria"})
     filtered: list[ListingOut] = []
     for item in items:
         published = usable_sort_datetime(getattr(item, "published_at", None))
@@ -508,13 +512,13 @@ def _filter_listings_by_published_age(
         if published is not None and published >= cutoff:
             filtered.append(item)
             continue
-        # OLX: свіжий lastRefresh, але create-date не старший за 2 тижні.
+        # Свіжий refreshed_at при create-date в горизонті → шляк у linking (renotify).
         if (
-            source == "olx"
+            source in bump_sources
             and refreshed is not None
             and refreshed >= cutoff
             and published is not None
-            and published >= olx_bump_horizon
+            and published >= bump_horizon
         ):
             filtered.append(item)
             continue

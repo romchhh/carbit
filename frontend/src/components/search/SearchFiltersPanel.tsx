@@ -285,15 +285,22 @@ export function SearchFiltersPanel({
               sidebar && "lg:px-3 lg:py-2.5",
             )}
           >
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-2">
-              <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div
+              className={cn(
+                "flex flex-col gap-2",
+                "sm:flex-row sm:items-stretch sm:gap-2",
+              )}
+            >
+              <div className="flex min-w-0 flex-1 items-stretch gap-2">
                 <div
                   role="tablist"
-                  aria-label="Категорія авто"
+                  aria-label="Категорія авто в Україні"
                   className={cn(
                     "grid min-w-0 flex-1 grid-cols-4 gap-0.5 rounded-2xl bg-[#EEF0F3] p-1",
-                    "ring-1 ring-black/[0.04]",
+                    "ring-1 ring-black/[0.04] transition-opacity duration-300",
+                    "ease-[cubic-bezier(0.32,0.72,0,1)]",
                     sidebar && "lg:rounded-xl lg:p-[3px]",
+                    usaMode && "opacity-55",
                   )}
                 >
                   {UA_CATEGORY_OPTIONS.map(({ value, label, shortLabel }) => {
@@ -314,7 +321,7 @@ export function SearchFiltersPanel({
                           "active:scale-[0.98]",
                           sidebar
                             ? "px-0.5 py-1.5 text-[10px] leading-tight lg:rounded-lg lg:py-[7px] lg:text-[10px]"
-                            : "px-1 py-2 text-[11px] leading-tight sm:text-[12px] md:text-[13px]",
+                            : "px-1 py-2.5 text-[11px] leading-tight sm:text-[12px] md:text-[13px]",
                           active
                             ? "bg-white text-ink shadow-[0_1px_2px_rgba(10,12,14,0.06),0_4px_12px_-6px_rgba(10,12,14,0.18)]"
                             : "text-muted/85 hover:text-ink",
@@ -329,35 +336,69 @@ export function SearchFiltersPanel({
                   })}
                 </div>
                 {VOICE_SEARCH_UI_ENABLED && (
-                  <VoiceSearchTrigger onClick={handleVoiceClick} iconOnly />
+                  <div className="flex shrink-0 items-center">
+                    <VoiceSearchTrigger onClick={handleVoiceClick} iconOnly />
+                  </div>
                 )}
               </div>
 
               <button
                 type="button"
-                role="tab"
-                aria-selected={usaMode}
-                aria-label="Аукціони США"
+                aria-pressed={usaMode}
+                aria-label="Аукціони США · Copart і IAAI"
                 title="Аукціони США · Copart / IAAI"
-                onClick={() => update({ category: USA_AUCTION_CATEGORY.value })}
+                onClick={() => {
+                  if (!usaMode) update({ category: USA_AUCTION_CATEGORY.value });
+                }}
                 className={cn(
-                  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-2xl font-semibold tracking-[-0.01em]",
+                  "group relative inline-flex shrink-0 items-center justify-center gap-2 overflow-hidden",
+                  "rounded-2xl font-semibold tracking-[-0.015em]",
                   "transition-[color,background-color,box-shadow,transform,border-color] duration-300",
                   "ease-[cubic-bezier(0.32,0.72,0,1)]",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3C3B6E]/40",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3C3B6E]/45",
                   "active:scale-[0.98]",
                   sidebar
-                    ? "h-[34px] px-2.5 text-[11px] lg:h-[32px] lg:px-2.5 lg:text-[10px]"
-                    : "h-10 px-3.5 text-[12px] sm:h-[42px] sm:px-4 sm:text-[13px]",
+                    ? "min-h-[34px] px-2.5 py-1.5 text-[11px] lg:min-h-[32px] lg:text-[10px]"
+                    : "min-h-[42px] w-full px-3.5 py-2 text-[12px] sm:w-auto sm:px-3.5 sm:text-[13px]",
                   usaMode
-                    ? "bg-ink text-white shadow-[0_1px_2px_rgba(10,12,14,0.12),0_6px_16px_-6px_rgba(10,12,14,0.35)]"
-                    : "border border-[#3C3B6E]/15 bg-gradient-to-b from-[#F7F8FC] to-[#EEF1F8] text-ink ring-1 ring-[#3C3B6E]/08 hover:border-[#3C3B6E]/25 hover:from-white hover:to-[#F0F3FA]",
+                    ? "bg-ink text-white shadow-[0_1px_2px_rgba(10,12,14,0.14),0_10px_24px_-10px_rgba(10,12,14,0.45)]"
+                    : "border border-[#3C3B6E]/18 bg-[linear-gradient(180deg,#FBFCFF_0%,#EEF1F8_100%)] text-ink shadow-[inset_0_1px_0_rgba(255,255,255,0.9)] ring-1 ring-[#3C3B6E]/06 hover:border-[#3C3B6E]/28 hover:bg-white",
                 )}
               >
-                <span className="text-[15px] leading-none sm:text-[16px]" aria-hidden>
+                <span
+                  className={cn(
+                    "pointer-events-none absolute inset-y-0 left-0 w-1",
+                    usaMode
+                      ? "bg-[linear-gradient(180deg,#B22234_0%,#B22234_38%,#fff_38%,#fff_46%,#3C3B6E_46%,#3C3B6E_100%)]"
+                      : "bg-[linear-gradient(180deg,#B22234_0%,#B22234_38%,#E8EAF2_38%,#E8EAF2_46%,#3C3B6E_46%,#3C3B6E_100%)] opacity-80",
+                  )}
+                  aria-hidden
+                />
+                <span
+                  className={cn(
+                    "relative flex h-7 w-7 shrink-0 items-center justify-center rounded-xl text-[15px] leading-none",
+                    "ring-1 transition-colors duration-300",
+                    usaMode
+                      ? "bg-white/12 ring-white/15"
+                      : "bg-white ring-black/[0.06] shadow-sm",
+                    sidebar && "h-6 w-6 text-[13px] rounded-lg",
+                  )}
+                  aria-hidden
+                >
                   {USA_AUCTION_CATEGORY.hint}
                 </span>
-                <span className="whitespace-nowrap">{USA_AUCTION_CATEGORY.label}</span>
+                <span className="relative flex min-w-0 flex-col items-start gap-0.5 text-left leading-none">
+                  <span className="whitespace-nowrap">{USA_AUCTION_CATEGORY.label}</span>
+                  <span
+                    className={cn(
+                      "whitespace-nowrap text-[9px] font-medium tracking-[0.02em]",
+                      usaMode ? "text-white/65" : "text-muted",
+                      sidebar && "lg:hidden",
+                    )}
+                  >
+                    США · Copart / IAAI
+                  </span>
+                </span>
               </button>
             </div>
           </div>

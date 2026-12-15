@@ -205,17 +205,17 @@ def _monitors_list_markup(monitors: list[dict]) -> InlineKeyboardMarkup:
 def _monitor_detail_text(info: dict) -> str:
     name = escape(str(info.get("search_name") or "Моніторинг"))
     active = bool(info.get("is_active"))
-    status = "увімкнено ✅" if active else "вимкнено ⏸"
+    status = "✅ Увімкнено" if active else "⏸ Вимкнено"
     summary = escape(str(info.get("summary") or "—"))
     sources = _format_sources(info.get("sources") if isinstance(info.get("sources"), list) else None)
     new_count = int(info.get("new_count") or 0)
     total_count = int(info.get("total_count") or 0)
     return (
-        f"📋 <b>{name}</b>\n\n"
-        f"Статус: <b>{status}</b>\n"
-        f"Фільтри: {summary}\n"
-        f"Джерела: {escape(sources)}\n"
-        f"Знайдено: <b>{total_count}</b> · нових: <b>{new_count}</b>"
+        f"📋 <b>{name}</b>\n"
+        f"{status}\n\n"
+        f"<b>Фільтри</b>\n{summary}\n\n"
+        f"<b>Джерела</b>\n{escape(sources)}\n\n"
+        f"Знайдено: <b>{total_count}</b> · нових у стрічці: <b>{new_count}</b>"
     )
 
 

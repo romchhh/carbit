@@ -400,9 +400,10 @@ class MonitorMultiSourceFixesTests(unittest.TestCase):
 
     def test_published_age_keeps_recent_olx_bump_not_ancient(self):
         now = datetime.now(tz=KYIV_TZ)
+        # OLX bump лише в MONITOR_MAX_PUBLISHED_AGE_DAYS (7); 10d уже відсікається.
         recent_bump = _listing("olx_ok", "olx", minutes_ago=0).model_copy(
             update={
-                "published_at": now - timedelta(days=10),
+                "published_at": now - timedelta(days=5),
                 "refreshed_at": now - timedelta(hours=2),
             }
         )
@@ -411,6 +412,13 @@ class MonitorMultiSourceFixesTests(unittest.TestCase):
         )
         self.assertEqual([i.id for i in kept], ["olx_ok"])
 
+        outside_horizon = recent_bump.model_copy(
+            update={
+                "id": "olx_10d",
+                "published_at": now - timedelta(days=10),
+                "refreshed_at": now - timedelta(hours=1),
+            }
+        )
         ancient = recent_bump.model_copy(
             update={
                 "id": "olx_ancient",
@@ -424,8 +432,19 @@ class MonitorMultiSourceFixesTests(unittest.TestCase):
                 "refreshed_at": now - timedelta(minutes=30),
             }
         )
+        ar_bump = _listing("auto_ria_ok", "auto_ria", minutes_ago=0).model_copy(
+            update={
+                "published_at": now - timedelta(days=4),
+                "refreshed_at": now - timedelta(hours=1),
+            }
+        )
+        kept_ar = multi_source._filter_listings_by_published_age(
+            [ar_bump], timedelta(hours=24)
+        )
+        self.assertEqual([i.id for i in kept_ar], ["auto_ria_ok"])
+
         dropped = multi_source._filter_listings_by_published_age(
-            [ancient, ar_ancient], timedelta(hours=24)
+            [outside_horizon, ancient, ar_ancient], timedelta(hours=24)
         )
         self.assertEqual(dropped, [])
 

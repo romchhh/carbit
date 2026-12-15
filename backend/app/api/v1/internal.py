@@ -211,9 +211,6 @@ def _bot_monitor_payload(sq) -> dict:
         summary_bits.append(f"до {int(filters.mileage_to):,} км".replace(",", " "))
     if filters.region:
         summary_bits.append(str(filters.region).strip())
-    if sources:
-        summary_bits.append(", ".join(str(s) for s in sources[:6]))
-
     return {
         "id": sq.id,
         "search_name": search_monitor_display_name(sq),

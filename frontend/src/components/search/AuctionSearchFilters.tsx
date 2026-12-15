@@ -208,6 +208,48 @@ export function AuctionSearchFilters({
 
   return (
     <div className={cn("space-y-2.5", sidebar && "lg:space-y-2")}>
+      <div
+        className={cn(
+          "flex items-center gap-3 overflow-hidden rounded-2xl border border-[#3C3B6E]/12",
+          "bg-[linear-gradient(135deg,#FBFCFF_0%,#F0F3FA_55%,#EEF1F8_100%)]",
+          "px-3.5 py-3 ring-1 ring-[#3C3B6E]/05",
+          compact && "gap-2.5 px-3 py-2.5",
+          sidebar && "lg:px-2.5 lg:py-2",
+        )}
+      >
+        <span
+          className={cn(
+            "flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-[20px]",
+            "shadow-sm ring-1 ring-black/[0.05]",
+            compact && "h-9 w-9 text-[18px] rounded-xl",
+            sidebar && "lg:h-8 lg:w-8 lg:rounded-lg lg:text-[16px]",
+          )}
+          aria-hidden
+        >
+          🇺🇸
+        </span>
+        <div className="min-w-0">
+          <p
+            className={cn(
+              "font-semibold tracking-[-0.02em] text-ink",
+              compact ? "text-[13px]" : "text-[14px]",
+              sidebar && "lg:text-[12px]",
+            )}
+          >
+            Аукціони США
+          </p>
+          <p
+            className={cn(
+              "mt-0.5 text-muted",
+              compact ? "text-[11px]" : "text-[12px]",
+              sidebar && "lg:text-[10px]",
+            )}
+          >
+            Copart і IAAI · ціни в USD · пробіг у милях
+          </p>
+        </div>
+      </div>
+
       {/* Джерела — сегмент на всю ширину */}
       <div
         className={cn(

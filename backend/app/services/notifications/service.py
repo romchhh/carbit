@@ -578,7 +578,8 @@ async def notify_monitor_listing_after_link(
             user.id,
             recent_tg.created_at,
         )
-        return True
+        # False → caller не ставить is_new для іншого search без власного Notification.
+        return False
 
     max_hours = monitor_telegram_window_hours(
         settings.get("notification_max_published_hours", 6)

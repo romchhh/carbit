@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,12 +42,15 @@ async def link_listing_to_search(
 
     listing = await db.get(Listing, listing_id)
 
-    # Бамп з live-картки важливіший за застарілий create-date після hydrate.
+    # Create-date бережемо: day-bucket / «сьогодні» з live НЕ затирає старішу публікацію.
+    # Бамп іде лише в refreshed_at (інакше серпневий лот стає «новим»).
     if listing and live_published_at is not None:
         try:
             live = as_kyiv(live_published_at)
             current = as_kyiv(listing.published_at) if listing.published_at else None
-            if current is None or live > current:
+            if current is None:
+                listing.published_at = live
+            elif live < current:
                 listing.published_at = live
         except Exception:
             pass
@@ -59,8 +64,7 @@ async def link_listing_to_search(
             pass
 
     if mark_as_new and max_notification_hours is not None and listing:
-        # Якщо є published_at — саме вона (після live-бампу). found_at/now не
-        # «рятує» старий create-date; без дати на monitor — довіряємо discover.
+        # Перший notify — лише по create-date в короткому вікні (не бамп).
         if listing.published_at is not None and not published_within_monitor_horizon(
             listing.published_at
         ):
@@ -142,7 +146,7 @@ async def link_listing_to_search(
 
 
 def _bump_signal_at(*values) -> object | None:
-    """Найсвіжіший сигнал бампу: published / refreshed (AUTO.RIA day-bucket + updatedDate)."""
+    """Найсвіжіший явний refreshed_at (не day-bucket published_at)."""
     best = None
     best_dt = None
     for value in values:
@@ -172,11 +176,12 @@ async def _maybe_renotify_bump(
     live_published_at,
     live_refreshed_at=None,
 ) -> tuple[bool, bool]:
-    """Уже в кабінеті: свіжий бамп без TG після нього → Notification + is_new.
+    """Уже в кабінеті: свіжий refreshed_at після first_seen / попереднього TG → Notification.
 
-    AUTO.RIA часто лишає published_at у day-bucket («сьогодні»), тож без refreshed_at
-    повторний бамп не проходить порівняння з уже відправленим TG.
+    Day-bucket published_at («сьогодні») сам по собі не є бампом і не тригерить TG.
     """
+    del live_published_at  # create-date не є bump-сигналом
+
     if not (notify and listing and mark_as_new and max_notification_hours is not None):
         return False, False
 
@@ -184,22 +189,34 @@ async def _maybe_renotify_bump(
     if not published_within_monitor_horizon(listing.published_at):
         return False, False
 
+    # Лише явний refreshed_at (не day-bucket published_at) — інакше seed/щоденний bucket спамить TG.
     bump_at = _bump_signal_at(
         live_refreshed_at,
-        live_published_at,
         getattr(listing, "refreshed_at", None),
-        listing.published_at,
     )
+    if bump_at is None:
+        return False, False
     if not is_listing_fresh_for_notification(
-        bump_at if bump_at is not None else listing.published_at,
+        bump_at,
         max_hours=max_notification_hours,
         allow_none=False,
-        discovered_at=now_kyiv(),
     ):
         return False, False
 
-    if bump_at is None:
+    try:
+        bump_dt = as_kyiv(bump_at)
+    except Exception:
         return False, False
+
+    # Seed: лот уже в кабінеті без TG — не шлемо, доки бамп не новіший за first_seen.
+    first_seen = getattr(existing, "first_seen_at", None)
+    if isinstance(first_seen, datetime):
+        try:
+            if bump_dt <= as_kyiv(first_seen):
+                return False, False
+        except Exception:
+            return False, False
+
 
     # Будь-який успішний TG по цьому лоту (не лише цей search) — щоб не дублювати.
     latest = await db.scalar(
@@ -216,7 +233,6 @@ async def _maybe_renotify_bump(
     if latest:
         try:
             latest_at = as_kyiv(latest.created_at)
-            bump_dt = as_kyiv(bump_at)
             if latest_at >= bump_dt:
                 return False, False
             # Свіжий бамп, але TG уже був недавно — не спамимо.
