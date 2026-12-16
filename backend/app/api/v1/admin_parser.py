@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import logging
+import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,6 +16,7 @@ from app.core.sqlite_retry import commit_session
 from app.core.security import get_current_admin
 from app.models.models import Listing, Notification, NotificationType, ParseRun, SearchListing, SearchQuery, User
 from app.services.listings.serialize import listing_to_out
+from app.services.parser.queue import acquire_cycle_lock, release_cycle_lock
 from app.services.parser.runner import run_parser_cycle
 from app.services.parser.settings import get_parser_settings, save_parser_settings
 from app.services.telegram_channels.channels import (
@@ -24,6 +28,8 @@ from app.services.telegram_channels.channels import (
     list_channels,
     update_channel,
 )
+
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/parser", tags=["admin-parser"])
 
 
@@ -608,47 +614,77 @@ async def parser_notifications(
     ]
 
 
-@router.post("/run", response_model=ParseRunOut)
-async def trigger_parser_run(_admin=Depends(get_current_admin)):
-    from app.services.parser.queue import acquire_cycle_lock, release_cycle_lock
-    import uuid
+class ParserRunAcceptedOut(BaseModel):
+    """Nginx/proxy обриває довгий sync /run (504) — тому цикл у фоні."""
 
+    accepted: bool = True
+    message: str
+    lock_owner: str
+    triggered_by: str
+
+
+async def _run_parser_cycle_background(
+    *,
+    triggered_by: str,
+    owner: str,
+    sources: list[str] | None = None,
+) -> None:
+    try:
+        async with AsyncSessionLocal() as db:
+            run = await run_parser_cycle(
+                db,
+                triggered_by=triggered_by,
+                sources=sources,
+            )
+            await db.commit()
+            logger.info(
+                "Background parser cycle done id=%s status=%s notif=%s",
+                run.id,
+                run.status.value if hasattr(run.status, "value") else run.status,
+                run.notifications_sent,
+            )
+    except Exception:
+        logger.exception("Background parser cycle failed triggered_by=%s", triggered_by)
+    finally:
+        await release_cycle_lock(owner)
+
+
+@router.post("/run", response_model=ParserRunAcceptedOut)
+async def trigger_parser_run(_admin=Depends(get_current_admin)):
     owner = f"admin-{uuid.uuid4().hex[:8]}"
     if not await acquire_cycle_lock(owner):
         raise HTTPException(409, "Parser cycle already running (lock held)")
-    try:
-        async with AsyncSessionLocal() as db:
-            run = await run_parser_cycle(db, triggered_by="admin")
-            await db.commit()
-            await db.refresh(run)
-            return _run_out(run)
-    finally:
-        await release_cycle_lock(owner)
+    asyncio.create_task(
+        _run_parser_cycle_background(triggered_by="admin", owner=owner)
+    )
+    return ParserRunAcceptedOut(
+        message="Цикл запущено у фоні (див. /admin/parser/runs)",
+        lock_owner=owner,
+        triggered_by="admin",
+    )
 
 
 ParserSource = Literal["auto_ria", "olx", "telegram"]
 
 
-@router.post("/run/{source}", response_model=ParseRunOut)
+@router.post("/run/{source}", response_model=ParserRunAcceptedOut)
 async def trigger_parser_run_source(source: ParserSource, _admin=Depends(get_current_admin)):
-    from app.services.parser.queue import acquire_cycle_lock, release_cycle_lock
-    import uuid
-
     owner = f"admin-{uuid.uuid4().hex[:8]}"
     if not await acquire_cycle_lock(owner):
         raise HTTPException(409, "Parser cycle already running (lock held)")
-    try:
-        async with AsyncSessionLocal() as db:
-            run = await run_parser_cycle(
-                db,
-                triggered_by=f"admin:{source}",
-                sources=[source],
-            )
-            await db.commit()
-            await db.refresh(run)
-            return _run_out(run)
-    finally:
-        await release_cycle_lock(owner)
+    triggered_by = f"admin:{source}"
+    asyncio.create_task(
+        _run_parser_cycle_background(
+            triggered_by=triggered_by,
+            owner=owner,
+            sources=[source],
+        )
+    )
+    return ParserRunAcceptedOut(
+        message=f"Цикл {source} запущено у фоні",
+        lock_owner=owner,
+        triggered_by=triggered_by,
+    )
 
 
 class TelegramChannelOut(BaseModel):

@@ -362,8 +362,8 @@ export default function AdminParsingPage() {
     setRunning(true);
     setMessage(null);
     try {
-      await adminApi.triggerParserRun();
-      setMessage("Повний парсинг запущено");
+      const res = await adminApi.triggerParserRun();
+      setMessage(res.message || "Повний парсинг запущено у фоні");
       setSelectedRunId(null);
       setSelectedSearchIdForNotifications(null);
       await load();
@@ -379,8 +379,8 @@ export default function AdminParsingPage() {
     setRunningSource(source);
     setMessage(null);
     try {
-      await adminApi.triggerParserRunSource(source);
-      setMessage(`Тестовий парсинг ${SOURCE_LABELS[source]} запущено`);
+      const res = await adminApi.triggerParserRunSource(source);
+      setMessage(res.message || `Тестовий парсинг ${SOURCE_LABELS[source]} запущено у фоні`);
       setSelectedRunId(null);
       setSelectedSearchIdForNotifications(null);
       await load();

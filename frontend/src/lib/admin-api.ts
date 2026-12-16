@@ -218,9 +218,16 @@ export const adminApi = {
     }),
   userResetTelegram: (userId: string) =>
     request<{ reset: boolean }>(`/admin/users/${userId}/telegram-reset`, { method: "POST" }),
-  triggerParserRun: () => request<AdminParseRun>("/admin/parser/run", { method: "POST" }),
+  triggerParserRun: () =>
+    request<{ accepted: boolean; message: string; lock_owner: string; triggered_by: string }>(
+      "/admin/parser/run",
+      { method: "POST" },
+    ),
   triggerParserRunSource: (source: "auto_ria" | "olx" | "telegram") =>
-    request<AdminParseRun>(`/admin/parser/run/${source}`, { method: "POST" }),
+    request<{ accepted: boolean; message: string; lock_owner: string; triggered_by: string }>(
+      `/admin/parser/run/${source}`,
+      { method: "POST" },
+    ),
   telegramWorkerStatus: () => request<AdminTelegramWorkerStatus>("/admin/parser/telegram/status"),
   telegramResetStuckJobs: () =>
     request<{ reset: number }>("/admin/parser/telegram/reset-stuck-jobs", { method: "POST" }),
