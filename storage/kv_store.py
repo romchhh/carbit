@@ -100,10 +100,22 @@ class SQLiteKV:
 
     def _setnx_ex_sync(self, key: str, ttl: int, value: str) -> bool:
         expires_at = time.time() + ttl
+        now = time.time()
         with self._connect() as conn:
             self._purge_expired(conn)
-            row = conn.execute("SELECT 1 FROM kv WHERE key = ?", (key,)).fetchone()
+            row = conn.execute(
+                "SELECT expires_at FROM kv WHERE key = ?",
+                (key,),
+            ).fetchone()
             if row:
+                row_exp = row[0]
+                # Протермінований ключ (якщо purge не встиг) — займаємо слот.
+                if row_exp is not None and row_exp <= now:
+                    conn.execute(
+                        "UPDATE kv SET value = ?, expires_at = ? WHERE key = ?",
+                        (value, expires_at, key),
+                    )
+                    return True
                 return False
             conn.execute(
                 "INSERT INTO kv(key, value, expires_at) VALUES (?, ?, ?)",

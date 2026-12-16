@@ -60,10 +60,19 @@ class CycleSchedulingHelpersTests(unittest.TestCase):
         # 2 тіки: deferred → наступний staleness-прохід
         self.assertLess(tick, 15 * 60)
         self.assertLess(2 * tick, 60 * 60)
+        from app.services.parser.queue import (
+            CYCLE_HARD_TIMEOUT_SECONDS,
+            DRAIN_JOBS_PER_TICK,
+        )
+
         # TTL ≥ budget drain; інакше lock зникає під час довгого циклу.
         self.assertGreaterEqual(CYCLE_LOCK_TTL, 600)
         self.assertLessEqual(CYCLE_LOCK_TTL, 30 * 60)
         self.assertLessEqual(STALE_RUNNING_SECONDS, 30 * 60)
+        self.assertGreaterEqual(CYCLE_HARD_TIMEOUT_SECONDS, CYCLE_LOCK_TTL - 300)
+        self.assertLessEqual(CYCLE_HARD_TIMEOUT_SECONDS, CYCLE_LOCK_TTL)
+        self.assertGreaterEqual(DRAIN_JOBS_PER_TICK, 1)
+        self.assertLessEqual(DRAIN_JOBS_PER_TICK, 5)
 
 
         monitor = SearchFilters(brand="BMW", published_within_hours=24)

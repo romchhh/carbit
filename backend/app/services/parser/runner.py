@@ -610,6 +610,7 @@ async def run_parser_cycle(
     run = ParseRun(status=ParseRunStatus.running, triggered_by=triggered_by, log=[])
     db.add(run)
     await db.flush()
+    run._monitor_deferred = 0
 
     source_label = ", ".join(sources_only) if sources_only else "усі джерела"
     log: list[str] = [f"Старт {format_kyiv()} ({source_label})"]
@@ -717,6 +718,8 @@ async def run_parser_cycle(
             total_found += group_stats["found"]
             total_new += group_stats["new"]
             total_notifications += group_stats["notifications"]
+            # Worker читає для швидкого retry (не ORM-колонка).
+            run._monitor_deferred = int(group_stats.get("deferred") or 0)
             if group_stats["errors"]:
                 had_errors = True
             if group_stats["deferred"]:

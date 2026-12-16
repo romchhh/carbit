@@ -610,11 +610,20 @@ async def parser_notifications(
 
 @router.post("/run", response_model=ParseRunOut)
 async def trigger_parser_run(_admin=Depends(get_current_admin)):
-    async with AsyncSessionLocal() as db:
-        run = await run_parser_cycle(db, triggered_by="admin")
-        await db.commit()
-        await db.refresh(run)
-        return _run_out(run)
+    from app.services.parser.queue import acquire_cycle_lock, release_cycle_lock
+    import uuid
+
+    owner = f"admin-{uuid.uuid4().hex[:8]}"
+    if not await acquire_cycle_lock(owner):
+        raise HTTPException(409, "Parser cycle already running (lock held)")
+    try:
+        async with AsyncSessionLocal() as db:
+            run = await run_parser_cycle(db, triggered_by="admin")
+            await db.commit()
+            await db.refresh(run)
+            return _run_out(run)
+    finally:
+        await release_cycle_lock(owner)
 
 
 ParserSource = Literal["auto_ria", "olx", "telegram"]
@@ -622,15 +631,24 @@ ParserSource = Literal["auto_ria", "olx", "telegram"]
 
 @router.post("/run/{source}", response_model=ParseRunOut)
 async def trigger_parser_run_source(source: ParserSource, _admin=Depends(get_current_admin)):
-    async with AsyncSessionLocal() as db:
-        run = await run_parser_cycle(
-            db,
-            triggered_by=f"admin:{source}",
-            sources=[source],
-        )
-        await db.commit()
-        await db.refresh(run)
-        return _run_out(run)
+    from app.services.parser.queue import acquire_cycle_lock, release_cycle_lock
+    import uuid
+
+    owner = f"admin-{uuid.uuid4().hex[:8]}"
+    if not await acquire_cycle_lock(owner):
+        raise HTTPException(409, "Parser cycle already running (lock held)")
+    try:
+        async with AsyncSessionLocal() as db:
+            run = await run_parser_cycle(
+                db,
+                triggered_by=f"admin:{source}",
+                sources=[source],
+            )
+            await db.commit()
+            await db.refresh(run)
+            return _run_out(run)
+    finally:
+        await release_cycle_lock(owner)
 
 
 class TelegramChannelOut(BaseModel):

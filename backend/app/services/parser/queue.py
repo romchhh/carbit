@@ -13,9 +13,13 @@ logger = logging.getLogger(__name__)
 
 QUEUE_KEY = "parser:jobs"
 CYCLE_LOCK_KEY = "parser:cycle_lock"
-# drain_jobs (до 20 груп) + бюджет ≤600s + hygiene; TTL має перекривати worst-case.
+# drain_jobs + бюджет ≤600s + hygiene; TTL має перекривати worst-case + hard timeout.
 CYCLE_LOCK_TTL = 1800
 STALE_RUNNING_SECONDS = 1800
+# Жорсткий ліміт одного scheduler-тіка (сек); далі cancel + release lock.
+CYCLE_HARD_TIMEOUT_SECONDS = 1500
+# Скільки on-demand parse jobs за один тік (решта — наступний).
+DRAIN_JOBS_PER_TICK = 3
 
 
 async def enqueue_parse_search(search_id: str) -> str:
@@ -83,6 +87,16 @@ async def pop_parse_jobs(limit: int = 20) -> list[dict]:
 async def acquire_cycle_lock(owner: str, *, ttl: int = CYCLE_LOCK_TTL) -> bool:
     redis = await get_redis()
     return await redis.setnx_ex(CYCLE_LOCK_KEY, ttl, owner)
+
+
+async def refresh_cycle_lock(owner: str, *, ttl: int = CYCLE_LOCK_TTL) -> bool:
+    """Продовжити TTL, лише якщо lock досі наш."""
+    redis = await get_redis()
+    current = await redis.get(CYCLE_LOCK_KEY)
+    if current != owner:
+        return False
+    await redis.setex(CYCLE_LOCK_KEY, ttl, owner)
+    return True
 
 
 async def release_cycle_lock(owner: str) -> None:

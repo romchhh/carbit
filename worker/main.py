@@ -17,9 +17,13 @@ from app.core.timezone import now_kyiv  # noqa: E402
 from app.models.models import ParseRun, ParseRunStatus  # noqa: E402
 from app.services.health import beat  # noqa: E402
 from app.services.parser.queue import (  # noqa: E402
+    CYCLE_HARD_TIMEOUT_SECONDS,
+    CYCLE_LOCK_TTL,
+    DRAIN_JOBS_PER_TICK,
     STALE_RUNNING_SECONDS,
     acquire_cycle_lock,
     pop_parse_jobs,
+    refresh_cycle_lock,
     release_cycle_lock,
 )
 from app.services.parser.runner import run_parser_cycle, run_parser_for_search  # noqa: E402
@@ -54,19 +58,25 @@ async def mark_stale_runs() -> None:
 
 
 async def drain_jobs() -> None:
-    jobs = await pop_parse_jobs(limit=20)
+    jobs = await pop_parse_jobs(limit=DRAIN_JOBS_PER_TICK)
     for job in jobs:
         search_id = job.get("search_id")
         if not search_id:
             continue
         async with AsyncSessionLocal() as db:
             try:
-                await run_parser_for_search(db, search_id)
+                await asyncio.wait_for(
+                    run_parser_for_search(db, search_id),
+                    timeout=180,
+                )
                 from app.services.notifications.service import deliver_pending_monitor_telegram
 
                 await deliver_pending_monitor_telegram(db, search_ids=[search_id], limit=30)
                 await db.commit()
                 logger.info("Processed parse job for search %s", search_id)
+            except asyncio.TimeoutError:
+                await db.rollback()
+                logger.error("Parse job timed out for search %s", search_id)
             except Exception:
                 await db.rollback()
                 logger.exception("Parse job failed for search %s", search_id)
@@ -105,27 +115,73 @@ async def run_auction_bidding_once() -> None:
             logger.exception("Auction bidding pass failed")
 
 
-async def run_once() -> bool:
-    """True = цикл реально пішов; False = lock зайнятий (швидший retry у main)."""
+async def _lock_heartbeat(owner: str, stop: asyncio.Event) -> None:
+    """Поки цикл іде — продовжуємо TTL lock і worker beat."""
+    while not stop.is_set():
+        try:
+            ok = await refresh_cycle_lock(owner, ttl=CYCLE_LOCK_TTL)
+            if not ok:
+                logger.warning("Cycle lock refresh lost ownership=%s", owner)
+            await beat("worker")
+        except Exception:
+            logger.exception("Cycle lock heartbeat failed")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=45)
+        except asyncio.TimeoutError:
+            continue
+
+
+async def run_once() -> tuple[bool, int]:
+    """(ran, deferred_groups). ran=False → lock зайнятий (швидший retry)."""
     owner = f"worker-{uuid.uuid4().hex[:8]}"
     if not await acquire_cycle_lock(owner):
         logger.info("Cycle lock held — skipping scheduler cycle")
-        return False
+        return False, 0
+
+    stop = asyncio.Event()
+    hb_task = asyncio.create_task(_lock_heartbeat(owner, stop))
+    deferred = 0
     try:
         await mark_stale_runs()
         await drain_jobs()
-        async with AsyncSessionLocal() as db:
-            run = await run_parser_cycle(db, triggered_by="scheduler")
-            await db.commit()
-            logger.info(
-                "Cycle %s: found=%s new=%s telegram=%s",
-                run.status.value,
-                run.listings_found,
-                run.listings_new,
-                run.notifications_sent,
-            )
-        return True
+
+        async def _cycle() -> int:
+            async with AsyncSessionLocal() as db:
+                run = await run_parser_cycle(db, triggered_by="scheduler")
+                await db.commit()
+                deferred_n = int(getattr(run, "_monitor_deferred", 0) or 0)
+                logger.info(
+                    "Cycle %s: found=%s new=%s telegram=%s deferred=%s",
+                    run.status.value,
+                    run.listings_found,
+                    run.listings_new,
+                    run.notifications_sent,
+                    deferred_n,
+                )
+                return deferred_n
+
+        deferred = await asyncio.wait_for(
+            _cycle(),
+            timeout=CYCLE_HARD_TIMEOUT_SECONDS,
+        )
+        return True, deferred
+    except asyncio.TimeoutError:
+        logger.error(
+            "Parser cycle hard-timeout after %ss — releasing lock",
+            CYCLE_HARD_TIMEOUT_SECONDS,
+        )
+        try:
+            await mark_stale_runs()
+        except Exception:
+            logger.exception("Failed to mark stale runs after hard-timeout")
+        return True, 0
     finally:
+        stop.set()
+        hb_task.cancel()
+        try:
+            await hb_task
+        except asyncio.CancelledError:
+            pass
         await release_cycle_lock(owner)
 
 
@@ -138,7 +194,7 @@ async def main() -> None:
                 await beat("worker")
             except Exception:
                 logger.exception("Worker heartbeat failed")
-            await asyncio.sleep(60)
+            await asyncio.sleep(30)
 
     async def auction_bidding_loop() -> None:
         # Торги короткі — перевіряємо частіше за повний цикл моніторингу.
@@ -165,8 +221,9 @@ async def main() -> None:
         except Exception:
             logger.exception("Billing tick failed")
         ran = False
+        deferred = 0
         try:
-            ran = await run_once()
+            ran, deferred = await run_once()
         except Exception:
             logger.exception("Parser cycle failed")
             ran = True  # цикл стартував/впав — не крутимо lock-retry щосекунди
@@ -177,15 +234,19 @@ async def main() -> None:
         elapsed = asyncio.get_running_loop().time() - cycle_started
         if ran:
             sleep_for = next_cycle_sleep_seconds(interval, elapsed)
+            # Є відкладені групи — одразу наступний staleness-тік.
+            if deferred > 0:
+                sleep_for = min(sleep_for, 15)
         else:
             # Lock зайнятий — перевіряємо знову скоро, не чекаємо повні 5 хв.
             sleep_for = min(60, next_cycle_sleep_seconds(interval, elapsed))
         logger.info(
-            "Cycle elapsed %.0fs — sleeping %ss (interval %ss, ran=%s)",
+            "Cycle elapsed %.0fs — sleeping %ss (interval %ss, ran=%s, deferred=%s)",
             elapsed,
             sleep_for,
             interval,
             ran,
+            deferred,
         )
         await asyncio.sleep(sleep_for)
 

@@ -154,6 +154,21 @@ class MonitorParserFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(second)
         redis.delete.assert_awaited()
 
+    async def test_refresh_cycle_lock_only_for_owner(self):
+        from app.services.parser.queue import refresh_cycle_lock
+
+        redis = AsyncMock()
+        redis.get = AsyncMock(side_effect=["owner-a", "other"])
+        redis.setex = AsyncMock()
+
+        with patch("app.services.parser.queue.get_redis", AsyncMock(return_value=redis)):
+            ok = await refresh_cycle_lock("owner-a")
+            lost = await refresh_cycle_lock("owner-a")
+
+        self.assertTrue(ok)
+        self.assertFalse(lost)
+        redis.setex.assert_awaited_once()
+
 
 if __name__ == "__main__":
     unittest.main()

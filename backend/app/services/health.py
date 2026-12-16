@@ -10,7 +10,8 @@ from sqlalchemy import text
 from app.core.database import engine
 from app.core.redis import get_redis
 
-HEARTBEAT_TTL = 300
+# Довше за інтервал beat (30s) і за короткий збій event loop під час scrape.
+HEARTBEAT_TTL = 900
 HEARTBEAT_PREFIX = "heartbeat:"
 WORKER_HEARTBEAT_MAX_AGE = 1200.0
 BOT_HEARTBEAT_MAX_AGE = 180.0
