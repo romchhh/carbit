@@ -21,6 +21,7 @@ from app.services.currency import format_display_price
 from app.services.listings.serialize import listing_to_out
 from app.services.notifications.freshness import (
     coerce_notification_max_hours,
+    is_listing_fresh_for_monitor,
     is_listing_fresh_for_notification,
     monitor_telegram_window_hours,
     published_within_monitor_horizon,
@@ -547,12 +548,20 @@ async def notify_monitor_listing_after_link(
     if not (user.telegram_connected and user.telegram_id):
         return False
 
-    # Старий create-date (місяці) — не слати навіть після бампу / skip_freshness.
-    if not published_within_monitor_horizon(getattr(listing, "published_at", None)):
+    max_hours = monitor_telegram_window_hours(
+        settings.get("notification_max_published_hours", 6)
+    )
+
+    # Те саме вікно, що й «нові» в кабінеті — інакше бот і сторінка розʼїдуться.
+    if not is_listing_fresh_for_monitor(
+        getattr(listing, "published_at", None),
+        max_hours=max_hours,
+    ):
         logger.info(
-            "Skip monitor Telegram: listing %s published_at=%s older than horizon",
+            "Skip monitor Telegram: listing %s published_at=%s outside %sh window",
             listing.id,
             getattr(listing, "published_at", None),
+            max_hours,
         )
         return False
 
@@ -580,10 +589,6 @@ async def notify_monitor_listing_after_link(
         )
         # False → caller не ставить is_new для іншого search без власного Notification.
         return False
-
-    max_hours = monitor_telegram_window_hours(
-        settings.get("notification_max_published_hours", 6)
-    )
 
     notification: Notification | None = None
     try:
@@ -837,6 +842,40 @@ async def _deliver_one_monitor_row(
 ) -> bool:
     if persist_each:
         await commit_session(db)
+
+    # Черга могла накопичитись при старому 24h-вікні — не шлемо «12 год тому».
+    if not is_listing_fresh_for_monitor(
+        getattr(listing, "published_at", None),
+        max_hours=max_hours,
+    ):
+        logger.info(
+            "Skip pending monitor TG: listing %s published_at=%s outside %sh",
+            listing.id,
+            getattr(listing, "published_at", None),
+            max_hours,
+        )
+        if sl.is_new:
+            sl.is_new = False
+            search.new_count = max(0, (search.new_count or 0) - 1)
+        sl.notified_at = now_kyiv()
+        stale_note = await db.scalar(
+            select(Notification)
+            .where(
+                Notification.user_id == user.id,
+                Notification.search_id == search.id,
+                Notification.listing_id == listing.id,
+                Notification.type == NotificationType.listing_match,
+                Notification.sent_telegram.is_(False),
+            )
+            .order_by(desc(Notification.created_at))
+            .limit(1)
+        )
+        if stale_note is not None:
+            abandon_telegram_delivery(stale_note, reason="stale_published")
+        await flush_session(db)
+        if persist_each:
+            await commit_session(db)
+        return False
 
     if not listing_matches_search_query(listing, search):
         logger.info(

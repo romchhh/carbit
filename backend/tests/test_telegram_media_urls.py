@@ -10,6 +10,10 @@ from app.services.telegram.media_urls import (
     resolve_listing_image_url,
     telegram_media_local_path,
 )
+from app.services.telegram.photo_prepare import (
+    bytes_to_jpeg_tempfile,
+    telegram_rejects_remote_url,
+)
 
 
 class TelegramMediaUrlTests(unittest.TestCase):
@@ -33,6 +37,28 @@ class TelegramMediaUrlTests(unittest.TestCase):
                 self.assertEqual(filtered, [ok_url, remote])
                 self.assertIsNone(telegram_media_local_path(missing_url))
                 self.assertEqual(telegram_media_local_path(ok_url), existing)
+
+    def test_telegram_rejects_avif_remote_urls(self):
+        self.assertTrue(
+            telegram_rejects_remote_url(
+                "https://cdn.imperiya-auto.com.ua/photos/1/photo.avif"
+            )
+        )
+        self.assertFalse(telegram_rejects_remote_url("https://cdn.example.com/car.jpg"))
+
+    def test_jpeg_bytes_roundtrip(self):
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8), color=(20, 40, 60)).save(buf, format="JPEG")
+        path = bytes_to_jpeg_tempfile(buf.getvalue())
+        self.assertIsNotNone(path)
+        assert path is not None
+        self.assertTrue(path.is_file())
+        self.assertGreater(path.stat().st_size, 20)
+        path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

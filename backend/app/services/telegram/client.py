@@ -438,23 +438,47 @@ class TelegramClient:
         local_path = telegram_media_local_path(str(raw_image) if raw_image else None)
         public_url = _valid_photo_url(resolve_listing_image_url(str(raw_image) if raw_image else None))
 
-        if public_url:
-            result = await self.send_photo(chat_id, public_url, caption, reply_markup=markup)
-            if result:
-                return result
-            logger.warning("Telegram sendPhoto by URL failed, trying local file: %s", public_url)
+        from app.services.telegram.photo_prepare import (
+            download_remote_photo_as_jpeg,
+            telegram_rejects_remote_url,
+        )
 
-        if local_path:
-            result = await self.send_photo_file(chat_id, local_path, caption, reply_markup=markup)
-            if result:
-                return result
-            logger.warning("Telegram sendPhoto by file failed: %s", local_path)
+        prepared: Path | None = None
+        try:
+            # AVIF (Імперія тощо) — Telegram sendPhoto по URL відхиляє → JPEG multipart.
+            if public_url and not telegram_rejects_remote_url(public_url):
+                result = await self.send_photo(chat_id, public_url, caption, reply_markup=markup)
+                if result:
+                    return result
+                logger.warning("Telegram sendPhoto by URL failed, trying file: %s", public_url)
 
-        result = await self.send_message(chat_id, caption, reply_markup=markup)
-        if result or markup is None:
-            return result
-        logger.warning("Telegram sendMessage with buttons failed, retrying plain text")
-        return await self.send_message(chat_id, caption)
+            if local_path:
+                result = await self.send_photo_file(chat_id, local_path, caption, reply_markup=markup)
+                if result:
+                    return result
+                logger.warning("Telegram sendPhoto by file failed: %s", local_path)
+
+            if public_url:
+                prepared = await download_remote_photo_as_jpeg(public_url)
+                if prepared:
+                    result = await self.send_photo_file(
+                        chat_id, prepared, caption, reply_markup=markup
+                    )
+                    if result:
+                        return result
+                    logger.warning("Telegram sendPhoto prepared JPEG failed: %s", public_url)
+
+            result = await self.send_message(chat_id, caption, reply_markup=markup)
+            if result or markup is None:
+                return result
+            logger.warning("Telegram sendMessage with buttons failed, retrying plain text")
+            return await self.send_message(chat_id, caption)
+        finally:
+            if prepared is not None:
+                try:
+                    prepared.unlink(missing_ok=True)
+                except Exception:
+                    pass
 
     async def get_user_profile_photo_path(self, user_id: str | int) -> str | None:
         data = await self._call("getUserProfilePhotos", {"user_id": int(user_id), "limit": 1})

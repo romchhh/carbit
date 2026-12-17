@@ -56,7 +56,7 @@ class ParserSettingsUpdate(BaseModel):
     telegram_history_limit: int | None = Field(default=None, ge=100, le=3000)
     telegram_worker_poll_seconds: int | None = Field(default=None, ge=1, le=120)
     telegram_channel_sync_seconds: int | None = Field(default=None, ge=15, le=600)
-    # Не вужче 6 год — інакше AUTO.RIA «День тому» / свіжі бампи не доходять у TG.
+    # Єдине вікно кабінет↔бот (create-date). 6–24 год.
     notification_max_published_hours: int | None = Field(default=None, ge=6, le=24)
 
 

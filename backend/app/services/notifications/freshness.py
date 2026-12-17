@@ -15,19 +15,35 @@ from app.services.auto_ria.constants import (
 # Допускаємо невелику різницю годинників джерела
 _MAX_FUTURE_SKEW_SECONDS = 300
 DEFAULT_NOTIFICATION_MAX_HOURS = 6.0
-# Пошук моніторингу дивиться ~24 год. Вужче вікно для Telegram залишало авто в кабінеті
-# без повідомлення (у бот ішло лише найсвіжіше).
-MONITOR_TELEGRAM_WINDOW_HOURS = 24.0
+# Єдине вікно для discover→link→TG і «нові» в кабінеті (за замовч. 6 год).
+MONITOR_TELEGRAM_WINDOW_HOURS = DEFAULT_NOTIFICATION_MAX_HOURS
 # Бамп/refreshed_at не робить «новим» лот, опублікований місяці тому (Audi Q8 з серпня тощо).
 MONITOR_MAX_PUBLISHED_AGE_DAYS = 7
 
 
 def monitor_telegram_window_hours(configured: object | None = None) -> float:
-    """Вікно Telegram не вужче за вікно пошуку моніторингу."""
-    parsed = coerce_notification_max_hours(
+    """Скільки годин від create-date для моніторингу (кабінет = бот)."""
+    return coerce_notification_max_hours(
         configured if configured is not None else MONITOR_TELEGRAM_WINDOW_HOURS
     )
-    return max(parsed, MONITOR_TELEGRAM_WINDOW_HOURS)
+
+
+def is_listing_fresh_for_monitor(
+    published_at: datetime | None,
+    *,
+    max_hours: float,
+    now: datetime | None = None,
+) -> bool:
+    """Свіжість для кабінету/TG: лише create-date (без found_at bypass)."""
+    if not published_within_monitor_horizon(published_at, now=now):
+        return False
+    return is_listing_fresh_for_notification(
+        published_at,
+        max_hours=max_hours,
+        now=now,
+        allow_none=True,
+        discovered_at=None,
+    )
 
 
 def coerce_notification_max_hours(value: object, default: float = DEFAULT_NOTIFICATION_MAX_HOURS) -> float:

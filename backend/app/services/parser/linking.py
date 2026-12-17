@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.timezone import as_kyiv, now_kyiv
 from app.models.models import Listing, Notification, NotificationType, SearchListing, SearchQuery, User
 from app.services.notifications.freshness import (
+    is_listing_fresh_for_monitor,
     is_listing_fresh_for_notification,
     published_within_monitor_horizon,
 )
@@ -64,16 +65,11 @@ async def link_listing_to_search(
             pass
 
     if mark_as_new and max_notification_hours is not None and listing:
-        # Перший notify — лише по create-date в короткому вікні (не бамп).
-        if listing.published_at is not None and not published_within_monitor_horizon(
-            listing.published_at
-        ):
-            fresh = False
-        elif listing.published_at is not None:
-            fresh = is_listing_fresh_for_notification(
+        # Кабінет = бот: одне вікно по create-date (не бамп / не found_at).
+        if listing.published_at is not None:
+            fresh = is_listing_fresh_for_monitor(
                 listing.published_at,
                 max_hours=max_notification_hours,
-                allow_none=False,
             )
         else:
             fresh = is_listing_fresh_for_notification(

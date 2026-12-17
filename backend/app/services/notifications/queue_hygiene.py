@@ -226,17 +226,27 @@ async def count_monitor_telegram_gaps(
 async def heal_monitor_telegram_gaps(
     db: AsyncSession,
     *,
-    hours: int = GAP_HEAL_HOURS,
+    hours: int | None = None,
     limit: int = GAP_HEAL_LIMIT,
 ) -> dict:
     """Створює відсутні listing_match для gap (не лише is_new) і доганяє TG."""
+    from app.services.notifications.freshness import (
+        is_listing_fresh_for_monitor,
+        monitor_telegram_window_hours,
+    )
     from app.services.notifications.service import (
         create_listing_notification,
         deliver_pending_monitor_telegram,
         monitor_telegram_delivery_done,
     )
     from app.services.parser.filter_groups import listing_matches_search_query
+    from app.services.parser.settings import get_parser_settings
 
+    settings = await get_parser_settings()
+    window = monitor_telegram_window_hours(
+        settings.get("notification_max_published_hours", 6)
+    )
+    hours = int(hours if hours is not None else max(1, round(window)))
     since = now_kyiv() - timedelta(hours=max(1, hours))
     sent_exists = (
         select(Notification.id)
@@ -320,6 +330,14 @@ async def heal_monitor_telegram_gaps(
             continue
         if latest and monitor_telegram_delivery_done(latest) and not latest.sent_telegram:
             # Abandoned — не реінжектимо.
+            skipped += 1
+            continue
+        if not is_listing_fresh_for_monitor(
+            getattr(listing, "published_at", None),
+            max_hours=float(hours),
+        ):
+            if sl.is_new:
+                sl.is_new = False
             skipped += 1
             continue
         if latest and not latest.sent_telegram:
