@@ -266,8 +266,8 @@ export function toBackendSearchFilters(filters: SearchFilterState): BackendSearc
       const t = String(synced.auctionTiming || "").trim().toLowerCase();
       return t === "upcoming" || t === "live" || t === "ended" ? t : null;
     })(),
-    // За замовчуванням увімкнено; вимкнути лише явною галочкою off.
-    notify_bidding_start: synced.notifyBiddingStart !== false,
+    // Алерти «торги почались» вимкнено продуктово.
+    notify_bidding_start: false,
   };
 }
 

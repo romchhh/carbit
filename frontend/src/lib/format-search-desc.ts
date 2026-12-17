@@ -23,12 +23,6 @@ export function formatSearchDesc(filters: Record<string, unknown>): string {
     if (timing === "upcoming") parts.push("ще будуть");
     else if (timing === "live") parts.push("торги зараз");
     else if (timing === "ended") parts.push("вже були");
-    if (
-      filters.notify_bidding_start !== false &&
-      filters.notify_bidding_start !== "false"
-    ) {
-      parts.push("торги → Telegram");
-    }
   }
   if (filters.year_from || filters.year_to) {
     parts.push(`${filters.year_from ?? "…"}–${filters.year_to ?? "…"}`);

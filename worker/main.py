@@ -100,21 +100,6 @@ async def run_billing_once() -> None:
             logger.exception("Billing maintenance failed")
 
 
-async def run_auction_bidding_once() -> None:
-    """Швидкий прохід: сповістити про старт торгів без повного auction search."""
-    from app.services.auctions.monitor import run_auction_bidding_pass
-
-    async with AsyncSessionLocal() as db:
-        try:
-            sent = await run_auction_bidding_pass(db)
-            await db.commit()
-            if sent:
-                logger.info("Auction bidding alerts sent=%s", sent)
-        except Exception:
-            await db.rollback()
-            logger.exception("Auction bidding pass failed")
-
-
 async def _lock_heartbeat(owner: str, stop: asyncio.Event) -> None:
     """Поки цикл іде — продовжуємо TTL lock і worker beat."""
     while not stop.is_set():
@@ -196,20 +181,10 @@ async def main() -> None:
                 logger.exception("Worker heartbeat failed")
             await asyncio.sleep(30)
 
-    async def auction_bidding_loop() -> None:
-        # Торги короткі — перевіряємо частіше за повний цикл моніторингу.
-        while True:
-            try:
-                await run_auction_bidding_once()
-            except Exception:
-                logger.exception("Auction bidding loop tick failed")
-            await asyncio.sleep(120)
-
     from app.services.monitoring.runner import monitoring_loop
 
     asyncio.create_task(heartbeat_loop())
     asyncio.create_task(monitoring_loop())
-    asyncio.create_task(auction_bidding_loop())
 
     while True:
         await beat("worker")

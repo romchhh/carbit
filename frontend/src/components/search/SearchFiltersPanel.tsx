@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { AdvancedSearchPanel } from "@/components/search/AdvancedSearchPanel";
 import { AuctionSearchFilters } from "@/components/search/AuctionSearchFilters";
 import { UpgradeOffer } from "@/components/billing/UpgradeOffer";
@@ -152,35 +152,15 @@ export function SearchFiltersPanel({
       if (!filters.auctionTiming) {
         nextPatch.auctionTiming = "upcoming";
       }
-      if (typeof filters.notifyBiddingStart !== "boolean") {
-        nextPatch.notifyBiddingStart = true;
-      }
+      nextPatch.notifyBiddingStart = false;
     }
     applyFilters({ ...syncSearchFilterArrays(filters), ...nextPatch });
   };
 
   const usaMode = isUsaAuctionCategory(filters.category);
-  /** У редакторі збереженого моніторингу чекбокс теж потрібен. */
-  const showBiddingNotify = Boolean(monitorConnected || connectedMonitorId);
-
-  const persistBiddingNotify = useCallback(
-    (notifyBiddingStart: boolean) => {
-      if (!connectedMonitorId) return;
-      const next = syncSearchFilterArrays({ ...filters, notifyBiddingStart });
-      void searchesApi
-        .update(connectedMonitorId, { filters: toBackendSearchFilters(next) })
-        .catch(() => {
-          /* локальний стан уже оновлено; наступне збереження підхопить */
-        });
-    },
-    [connectedMonitorId, filters],
-  );
 
   const updateAuctionFilters = (patch: Partial<SearchFilterState>) => {
     update(patch);
-    if (typeof patch.notifyBiddingStart === "boolean" && showBiddingNotify) {
-      persistBiddingNotify(patch.notifyBiddingStart);
-    }
   };
 
   const scrollToSearch = () => {
@@ -426,7 +406,6 @@ export function SearchFiltersPanel({
                 onChange={updateAuctionFilters}
                 compact={compactFilters}
                 sidebar={sidebar}
-                monitorConnected={showBiddingNotify}
               />
             ) : (
               <>

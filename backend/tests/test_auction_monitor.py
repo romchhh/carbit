@@ -51,9 +51,9 @@ def test_is_auction_monitor():
     assert is_auction_monitor({"category": "usa", "auctions": ["copart"]}) is True
 
 
-def test_wants_bidding_alerts_default_on():
-    assert wants_bidding_alerts(SearchFilters(category="usa")) is True
-    assert wants_bidding_alerts(SearchFilters(category="usa", notify_bidding_start=None)) is True
+def test_wants_bidding_alerts_disabled():
+    assert wants_bidding_alerts(SearchFilters(category="usa")) is False
+    assert wants_bidding_alerts(SearchFilters(category="usa", notify_bidding_start=True)) is False
     assert wants_bidding_alerts(SearchFilters(category="usa", notify_bidding_start=False)) is False
     assert wants_bidding_alerts(SearchFilters(category="used")) is False
 

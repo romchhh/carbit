@@ -1,4 +1,4 @@
-"""Моніторинг аукціонів США: пошук нових лотів + алерт «торги почались»."""
+"""Моніторинг аукціонів США: пошук нових лотів (алерт «торги почались» вимкнено)."""
 
 from __future__ import annotations
 
@@ -49,10 +49,9 @@ def is_auction_monitor(filters: SearchFilters | dict | None) -> bool:
 
 
 def wants_bidding_alerts(filters: SearchFilters) -> bool:
-    """За замовчуванням увімкнено для USA; вимкнути лише явним false."""
-    if not is_auction_monitor(filters):
-        return False
-    return filters.notify_bidding_start is not False
+    """Алерти «торги почались» вимкнено продуктово (шум, мало сенсу)."""
+    del filters
+    return False
 
 
 def search_filters_to_auction(filters: SearchFilters) -> AuctionSearchFilters:
@@ -176,13 +175,6 @@ async def process_auction_monitor_group(
                 notifications += 1
             search.last_checked_at = now_kyiv()
 
-    bidding_sent = await deliver_auction_bidding_alerts(
-        db,
-        searches=searches,
-        notify=notify,
-        log=log,
-    )
-    notifications += bidding_sent
     return len(upserted), new_total, notifications
 
 

@@ -42,8 +42,6 @@ type Props = {
   onChange: (patch: Partial<SearchFilterState>) => void;
   compact?: boolean;
   sidebar?: boolean;
-  /** Сповіщення про старт торгів — лише для підключеного моніторингу. */
-  monitorConnected?: boolean;
 };
 
 const MILEAGE_PRESETS = [
@@ -100,7 +98,6 @@ export function AuctionSearchFilters({
   onChange,
   compact,
   sidebar,
-  monitorConnected = false,
 }: Props) {
   const sources = filters.auctionSources?.length
     ? filters.auctionSources
@@ -548,24 +545,6 @@ export function AuctionSearchFilters({
         </label>
       </FilterAccordionSection>
 
-      {monitorConnected ? (
-        <label
-          className={cn(
-            "flex cursor-pointer items-start gap-3 rounded-2xl border border-border bg-white p-3.5",
-            compact && "p-3",
-          )}
-        >
-          <input
-            type="checkbox"
-            checked={filters.notifyBiddingStart !== false}
-            onChange={e => onChange({ notifyBiddingStart: e.target.checked })}
-            className="mt-0.5 h-4 w-4 shrink-0 rounded border-border text-emerald accent-emerald focus:ring-emerald/40"
-          />
-          <span className="min-w-0 text-[13px] font-medium leading-snug text-ink">
-            Сповістити в Telegram, коли почнуться торги
-          </span>
-        </label>
-      ) : null}
     </div>
   );
 }
