@@ -79,8 +79,8 @@ async def link_listing_to_search(
                 discovered_at=now_kyiv() if notify else (listing.found_at or now_kyiv()),
             )
         if not fresh:
-            if notify:
-                return False, False
+            # Старі авто лінкуємо в моніторинг без «нове» і без Telegram,
+            # щоб кабінет показував той самий набір, що й пошук.
             mark_as_new = False
 
     existing = await db.scalar(

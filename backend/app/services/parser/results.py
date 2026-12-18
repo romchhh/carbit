@@ -237,7 +237,8 @@ async def get_search_results_from_db(
         if pub is None:
             pub = as_kyiv(item.published_at)
         sorted_pairs.append((item, pub))
-    items = _sort_items(sorted_pairs, sort_by, prefer_new=True)
+    # Порядок як у live-пошуку: дата/ціна, без підняття «нових» карток угору.
+    items = _sort_items(sorted_pairs, sort_by, prefer_new=False)
 
     total = len(items)
     start = (page - 1) * per_page

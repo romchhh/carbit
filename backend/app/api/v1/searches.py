@@ -15,8 +15,8 @@ from app.schemas.schemas import (
     SearchQueryUpdate,
 )
 from app.services.parser.linking import seed_search_baseline
+from app.services.parser.monitor_results import get_monitor_results
 from app.services.parser.results import (
-    get_search_results_from_db,
     mark_search_listings_seen,
     search_queries_to_out,
     search_query_to_out,
@@ -167,9 +167,10 @@ async def get_search_results(
     if not sq or sq.user_id != user_id:
         raise HTTPException(404, "Search not found")
 
-    results = await get_search_results_from_db(
+    results = await get_monitor_results(
         db,
         sq,
+        user_id=user_id,
         page=page,
         per_page=per_page,
         sort_by=sort_by,

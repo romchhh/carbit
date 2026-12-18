@@ -8,7 +8,7 @@ from app.schemas.schemas import PaginatedListings, ListingOut
 from app.services.listings.serialize import listing_to_out
 from app.services.listings.duplicates import listing_out_with_mirrors
 from app.services.comparisons.resolve import resolve_listings_for_ids
-from app.services.parser.results import get_search_results_from_db
+from app.services.parser.monitor_results import get_monitor_results
 from app.services.telegram_channels.lazy_photos import (
     enqueue_listing_photos,
     ensure_telegram_listing_photos,
@@ -75,9 +75,10 @@ async def get_listings_for_search(
     if not sq or sq.user_id != user_id:
         return PaginatedListings(items=[], total=0, page=page, per_page=per_page, pages=0)
 
-    return await get_search_results_from_db(
+    return await get_monitor_results(
         db,
         sq,
+        user_id=user_id,
         page=page,
         per_page=per_page,
         sort_by=sort_by,

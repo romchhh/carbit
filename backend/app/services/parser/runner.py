@@ -215,7 +215,7 @@ async def _process_group(
         settings.get("notification_max_published_hours", 6)
     )
     max_hours_int = max(1, int(round(notify_hours)))
-    # Кабінет і бот — одне вікно: у моніторинг лінкуємо лише те, що можна слати в TG.
+    # Telegram шле лише свіжі create-date. Сторінка моніторингу показує той самий live-пошук.
     discover_hours = max_hours_int
     monitor_ttl = _monitor_cache_ttl(settings)
     monitor_run = notify

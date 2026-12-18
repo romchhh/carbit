@@ -109,8 +109,8 @@ class SeedBaselineTests(unittest.IsolatedAsyncioTestCase):
 
 
 class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
-    async def test_stale_monitor_listing_not_linked_without_telegram(self):
-        """Моніторинг (notify=True): старі авто не потрапляють у кабінет без TG."""
+    async def test_stale_monitor_listing_linked_without_telegram(self):
+        """Моніторинг: старі авто лінкуємо в кабінет без TG і без бейджа «нове»."""
         from app.services.parser.linking import link_listing_to_search
 
         search = MagicMock()
@@ -143,12 +143,13 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
                 max_notification_hours=6,
             )
 
-        self.assertFalse(linked)
+        self.assertTrue(linked)
         self.assertFalse(sent)
         notify.assert_not_awaited()
-        db.add.assert_not_called()
+        added = db.add.call_args[0][0]
+        self.assertFalse(added.is_new)
         self.assertEqual(search.new_count, 0)
-        self.assertEqual(search.total_count, 0)
+        self.assertEqual(search.total_count, 1)
 
     async def test_live_daybucket_does_not_overwrite_create_date(self):
         """Старший create-date не замінюється «сьогодні» з live-картки."""
@@ -188,10 +189,12 @@ class LinkFreshnessTests(unittest.IsolatedAsyncioTestCase):
                 live_published_at=live,
             )
 
-        self.assertFalse(linked)
+        self.assertTrue(linked)
         self.assertFalse(sent)
         self.assertEqual(listing.published_at, create)
         notify.assert_not_awaited()
+        added = db.add.call_args[0][0]
+        self.assertFalse(added.is_new)
         self.assertEqual(search.new_count, 0)
 
     async def test_monitor_is_new_requires_notification(self):
